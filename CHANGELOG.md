@@ -6,16 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- Added adaptive internal contiguous unit-stride run compression in `Schedule`,
-  accelerating block-contiguous gathers, injective fill-and-scatter transfers,
-  row transfers, and canonical ordered folds and accumulations without changing
-  the public API or adding descriptor overhead to scattered maps.
-- Vectorized sequential inverse-offset initialization in bijection constructors,
-  separated medium-run copy chunking from scalar gather loops, and processed
-  scattered scalar gathers and scatters in fixed four-element chunks.
-
 ## [0.1.0] - 2026-12-14
 
 ### Added
@@ -29,6 +19,10 @@ All notable changes to this project are documented here. The format follows
   ordered folds, composition, bijection inversion, windowing, and independent
   mother-domain `Shortening` + validated `BoundSchedule<'a>` bindings
   (`Coordinate`).
+- Adaptive internal contiguous unit-stride run compression in `Schedule` with
+  monotone gap-fill and scatter paths, separated medium-run copy chunking,
+  vectorized sequential inverse-offset setup, and fixed four-element chunked
+  scattered scalar gather/scatter loops.
 - `ratematch::interleave`: deterministic interleaver constructors (`rectangular`,
   `permuted_columns`, `subblocks`, `triangular`, `bit_reversal`, `qpp`) with
   `Padding` support.

@@ -16,7 +16,7 @@
 
 | Setting | Value |
 | --- | --- |
-| Crate | `ratematch` `0.1.0` (`v0` development line; zero runtime dependencies; `default = []`) |
+| Crate | `ratematch` `0.1.0` (zero runtime dependencies; `default = []`) |
 | Harness | Public-API suite `benches/schedules.rs` and standalone unpublished package `benches/compare/`, Criterion `0.8.2` |
 | Build profile | `bench` (`lto = "thin"`, `codegen-units = 1`; AFF3CT C++17 built with `-O3`) |
 | Execution | Single-threaded (`RAYON_NUM_THREADS=1`), exclusive host benchmark lock, isolated core pin, ASLR disabled (`setarch -R`) |
