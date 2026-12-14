@@ -19,6 +19,10 @@ All notable changes to this project are documented here. The format follows
   ordered folds, composition, bijection inversion, windowing, and independent
   mother-domain `Shortening` + validated `BoundSchedule<'a>` bindings
   (`Coordinate`).
+- Adaptive internal contiguous unit-stride run compression in `Schedule` with
+  monotone gap-fill and scatter paths, separated medium-run copy chunking,
+  vectorized sequential inverse-offset setup, and fixed four-element chunked
+  scattered scalar gather/scatter loops.
 - `ratematch::interleave`: deterministic interleaver constructors (`rectangular`,
   `permuted_columns`, `subblocks`, `triangular`, `bit_reversal`, `qpp`) with
   `Padding` support.

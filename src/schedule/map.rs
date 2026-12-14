@@ -4,6 +4,180 @@ use alloc::vec::Vec;
 
 pub(crate) const UNSEEN: u32 = u32::MAX;
 
+/// Minimum transmitted length eligible for run-length compression.
+const RUN_MIN_TX_LEN: usize = 8;
+/// Minimum average run length (`tx_len / run_count >= RUN_MIN_AVG_LEN`)
+/// required to materialize run descriptors.
+const RUN_MIN_AVG_LEN: usize = 8;
+/// Chunk width for run-break counting and fast non-breaking run skips.
+const RUN_SCAN_CHUNK: usize = 32;
+/// Maximum run count accumulated on the stack during single-pass scan.
+const STACK_RUN_CAP: usize = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Run {
+    pub(crate) code_start: u32,
+    pub(crate) len: u32,
+}
+
+#[inline]
+const fn should_store_runs(tx_len: usize, run_count: usize) -> bool {
+    tx_len >= RUN_MIN_TX_LEN && run_count > 0 && run_count <= tx_len / RUN_MIN_AVG_LEN
+}
+
+fn build_runs_from_tx(
+    tx_to_code: &[u32],
+    run_count: usize,
+) -> Result<(Vec<Run>, bool), RateMatchError> {
+    debug_assert!(should_store_runs(tx_to_code.len(), run_count));
+    let mut runs = layout::checked_vec_with_capacity::<Run>(run_count)?;
+    let first = tx_to_code[0];
+    let rest = &tx_to_code[1..];
+
+    let mut run_start = first;
+    let mut run_len = 1u32;
+    let mut prev = first;
+    let mut prev_end = 0u32;
+    let mut ascending = true;
+
+    for &code in rest {
+        if code == prev.wrapping_add(1) {
+            run_len += 1;
+        } else {
+            if run_start < prev_end {
+                ascending = false;
+            }
+            runs.push(Run {
+                code_start: run_start,
+                len: run_len,
+            });
+            prev_end = run_start + run_len;
+            run_start = code;
+            run_len = 1;
+        }
+        prev = code;
+    }
+
+    if run_start < prev_end {
+        ascending = false;
+    }
+    runs.push(Run {
+        code_start: run_start,
+        len: run_len,
+    });
+    debug_assert_eq!(runs.len(), run_count);
+    Ok((runs, ascending))
+}
+
+fn extract_runs_if_worthy(tx_to_code: &[u32]) -> Result<(Vec<Run>, bool), RateMatchError> {
+    let tx_len = tx_to_code.len();
+    if tx_len < RUN_MIN_TX_LEN {
+        return Ok((Vec::new(), false));
+    }
+    let max_runs = tx_len / RUN_MIN_AVG_LEN;
+    let mut stack_runs = [Run {
+        code_start: 0,
+        len: 0,
+    }; STACK_RUN_CAP];
+    let mut stack_len = 0usize;
+    let mut overflowed_stack = false;
+    let mut run_count = 1usize;
+
+    let mut cur_start = tx_to_code[0];
+    let mut cur_len = 1u32;
+    let mut prev_end = 0u32;
+    let mut ascending = true;
+
+    let (prev_chunks, prev_rem) = tx_to_code[..tx_len - 1].as_chunks::<RUN_SCAN_CHUNK>();
+    let (next_chunks, next_rem) = tx_to_code[1..].as_chunks::<RUN_SCAN_CHUNK>();
+
+    for (p_chunk, n_chunk) in prev_chunks.iter().zip(next_chunks.iter()) {
+        let mut breaks = 0usize;
+        for (&a, &b) in p_chunk.iter().zip(n_chunk.iter()) {
+            breaks += usize::from(b != a.wrapping_add(1));
+        }
+        if breaks == 0 {
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                cur_len += RUN_SCAN_CHUNK as u32;
+            }
+            continue;
+        }
+        run_count += breaks;
+        if run_count > max_runs {
+            return Ok((Vec::new(), false));
+        }
+        if !overflowed_stack {
+            if run_count <= STACK_RUN_CAP {
+                for (&a, &b) in p_chunk.iter().zip(n_chunk.iter()) {
+                    if b == a.wrapping_add(1) {
+                        cur_len += 1;
+                    } else {
+                        if cur_start < prev_end {
+                            ascending = false;
+                        }
+                        stack_runs[stack_len] = Run {
+                            code_start: cur_start,
+                            len: cur_len,
+                        };
+                        stack_len += 1;
+                        prev_end = cur_start + cur_len;
+                        cur_start = b;
+                        cur_len = 1;
+                    }
+                }
+            } else {
+                overflowed_stack = true;
+            }
+        }
+    }
+
+    for (&a, &b) in prev_rem.iter().zip(next_rem.iter()) {
+        if b == a.wrapping_add(1) {
+            cur_len += 1;
+        } else {
+            run_count += 1;
+            if run_count > max_runs {
+                return Ok((Vec::new(), false));
+            }
+            if !overflowed_stack {
+                if run_count <= STACK_RUN_CAP {
+                    if cur_start < prev_end {
+                        ascending = false;
+                    }
+                    stack_runs[stack_len] = Run {
+                        code_start: cur_start,
+                        len: cur_len,
+                    };
+                    stack_len += 1;
+                    prev_end = cur_start + cur_len;
+                    cur_start = b;
+                    cur_len = 1;
+                } else {
+                    overflowed_stack = true;
+                }
+            }
+        }
+    }
+
+    if !overflowed_stack {
+        if cur_start < prev_end {
+            ascending = false;
+        }
+        stack_runs[stack_len] = Run {
+            code_start: cur_start,
+            len: cur_len,
+        };
+        stack_len += 1;
+        debug_assert_eq!(stack_len, run_count);
+        let mut runs = layout::checked_vec_with_capacity::<Run>(stack_len)?;
+        runs.extend_from_slice(&stack_runs[..stack_len]);
+        return Ok((runs, ascending));
+    }
+
+    build_runs_from_tx(tx_to_code, run_count)
+}
+
 pub(super) fn mark_distinct_indices(
     bitset: &mut Bitset,
     bound: usize,
@@ -31,6 +205,11 @@ pub(super) fn mark_distinct_indices(
 /// Each mother coordinate `i` in `0..code_len` owns an ordered inverse fibre
 /// [`Schedule::fibre`] containing every transmitted position `j` in `0..tx_len`
 /// that maps to `i`, in strictly ascending order of `j`.
+// Invariant: `fibre_offsets`, `fibre_positions`, `distinct`, `max_multiplicity`,
+// `runs`, and `runs_ascending` are canonical deterministic functions of
+// `(code_len, tx_to_code)` across all constructors, so derived structural
+// equality agrees with mathematical coordinate-map equality while preserving
+// `StructuralPartialEq`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Schedule {
     code_len: u32,
@@ -39,6 +218,8 @@ pub struct Schedule {
     fibre_positions: Vec<u32>,
     distinct: u32,
     max_multiplicity: u32,
+    runs: Vec<Run>,
+    runs_ascending: bool,
 }
 
 impl Schedule {
@@ -78,6 +259,8 @@ impl Schedule {
         offsets.copy_within(1.., 0);
         offsets[code_len] = tx_len_u32;
 
+        let (runs, runs_ascending) = extract_runs_if_worthy(&tx_to_code)?;
+
         Ok(Self {
             code_len: code_len_u32,
             tx_to_code,
@@ -85,6 +268,8 @@ impl Schedule {
             fibre_positions: positions,
             distinct,
             max_multiplicity,
+            runs,
+            runs_ascending,
         })
     }
 
@@ -98,9 +283,9 @@ impl Schedule {
         debug_assert_eq!(n, fibre_positions.len());
         let (n_u32, _) = layout::validate_schedule_geometry(n, n)?;
         let mut fibre_offsets = layout::checked_vec_with_capacity::<u32>(n + 1)?;
-        for i in 0..=n_u32 {
-            fibre_offsets.push(i);
-        }
+        fibre_offsets.extend(0..n_u32);
+        fibre_offsets.push(n_u32);
+        let (runs, runs_ascending) = extract_runs_if_worthy(&tx_to_code)?;
         Ok(Self {
             code_len: n_u32,
             tx_to_code,
@@ -108,6 +293,8 @@ impl Schedule {
             fibre_positions,
             distinct: n_u32,
             max_multiplicity: u32::from(n > 0),
+            runs,
+            runs_ascending,
         })
     }
 
@@ -148,12 +335,20 @@ impl Schedule {
         let mut tx_to_code = layout::checked_vec_with_capacity::<u32>(n)?;
         let mut fibre_positions = layout::checked_vec_with_capacity::<u32>(n)?;
         let mut fibre_offsets = layout::checked_vec_with_capacity::<u32>(n + 1)?;
-        for i in 0..n_u32 {
-            tx_to_code.push(i);
-            fibre_positions.push(i);
-            fibre_offsets.push(i);
-        }
+        tx_to_code.extend(0..n_u32);
+        fibre_positions.extend(0..n_u32);
+        fibre_offsets.extend(0..n_u32);
         fibre_offsets.push(n_u32);
+        let (runs, runs_ascending) = if should_store_runs(n, 1) {
+            let mut r = layout::checked_vec_with_capacity::<Run>(1)?;
+            r.push(Run {
+                code_start: 0,
+                len: n_u32,
+            });
+            (r, true)
+        } else {
+            (Vec::new(), false)
+        };
         Ok(Self {
             code_len: n_u32,
             tx_to_code,
@@ -161,6 +356,8 @@ impl Schedule {
             fibre_positions,
             distinct: n_u32,
             max_multiplicity: u32::from(n > 0),
+            runs,
+            runs_ascending,
         })
     }
 
@@ -383,6 +580,7 @@ impl Schedule {
         let tx_to_code = layout::try_copy_u32(&self.fibre_positions)?;
         let fibre_positions = layout::try_copy_u32(&self.tx_to_code)?;
         let fibre_offsets = layout::try_copy_u32(&self.fibre_offsets)?;
+        let (runs, runs_ascending) = extract_runs_if_worthy(&tx_to_code)?;
         Ok(Self {
             code_len: self.code_len,
             tx_to_code,
@@ -390,6 +588,8 @@ impl Schedule {
             fibre_positions,
             distinct: self.distinct,
             max_multiplicity: self.max_multiplicity,
+            runs,
+            runs_ascending,
         })
     }
 
@@ -412,6 +612,16 @@ impl Schedule {
     #[must_use]
     pub fn tx_to_code(&self) -> &[u32] {
         &self.tx_to_code
+    }
+
+    #[inline]
+    pub(crate) fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
+    #[inline]
+    pub(crate) fn runs_ascending(&self) -> bool {
+        self.runs_ascending
     }
 
     /// Returns the strictly ascending transmitted positions mapping to mother
@@ -699,5 +909,63 @@ mod tests {
     fn multiplicity_panics_out_of_range() {
         let s = Schedule::identity(0).unwrap();
         let _ = s.multiplicity(0);
+    }
+
+    #[test]
+    fn extract_runs_matches_reference_across_chunk_and_stack_boundaries() {
+        assert!(!should_store_runs(7, 1));
+        assert!(should_store_runs(8, 1));
+        assert!(!should_store_runs(8, 2));
+        assert!(should_store_runs(16, 2));
+        assert!(!should_store_runs(16, 0));
+
+        // 1 run spanning multiple 32-element scan chunks + remainder.
+        let single: Vec<u32> = (0..100).collect();
+        assert_eq!(
+            extract_runs_if_worthy(&single),
+            build_runs_from_tx(&single, 1)
+        );
+
+        // Ascending & non-ascending counts across stack boundary (15, 16, 17, 32)
+        // and breaks placed inside chunks and in chunk remainders.
+        for &run_count in &[4usize, 15, 16, 17, 32] {
+            let block_len = 12usize;
+            let mut asc = Vec::with_capacity(run_count * block_len);
+            let mut desc = Vec::with_capacity(run_count * block_len);
+            for r in 0..run_count {
+                let start = u32::try_from(r * (block_len + 3)).unwrap();
+                asc.extend(start..start + u32::try_from(block_len).unwrap());
+                let rev_start = u32::try_from((run_count - 1 - r) * (block_len + 3)).unwrap();
+                desc.extend(rev_start..rev_start + u32::try_from(block_len).unwrap());
+            }
+            assert_eq!(
+                extract_runs_if_worthy(&asc),
+                build_runs_from_tx(&asc, run_count)
+            );
+            assert!(extract_runs_if_worthy(&asc).unwrap().1);
+            assert_eq!(
+                extract_runs_if_worthy(&desc),
+                build_runs_from_tx(&desc, run_count)
+            );
+            assert!(!extract_runs_if_worthy(&desc).unwrap().1);
+        }
+
+        // Break occurring in the chunk remainder after a full 32-element run.
+        let mut rem_break: Vec<u32> = (0..34).collect();
+        rem_break.extend(50..70);
+        assert_eq!(
+            extract_runs_if_worthy(&rem_break),
+            build_runs_from_tx(&rem_break, 2)
+        );
+        // Overflow stack in remainder loop (16 breaks in chunk + 1 in remainder).
+        let mut stack_in_rem = Vec::new();
+        for r in 0..17u32 {
+            let base = r * 12;
+            stack_in_rem.extend(base..base + 8);
+        }
+        assert_eq!(
+            extract_runs_if_worthy(&stack_in_rem),
+            build_runs_from_tx(&stack_in_rem, 17)
+        );
     }
 }

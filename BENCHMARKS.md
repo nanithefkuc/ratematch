@@ -20,7 +20,7 @@
 | Harness | Public-API suite `benches/schedules.rs` and standalone unpublished package `benches/compare/`, Criterion `0.8.2` |
 | Build profile | `bench` (`lto = "thin"`, `codegen-units = 1`; AFF3CT C++17 built with `-O3`) |
 | Execution | Single-threaded (`RAYON_NUM_THREADS=1`), exclusive host benchmark lock, isolated core pin, ASLR disabled (`setarch -R`) |
-| Sampling | 20 samples/case/run, 500 ms warm-up, 1500 ms measurement window, 3 runs (`pub-1`..`pub-3`) |
+| Sampling | `benches/compare`: 20 samples/case/run, 500 ms warm-up, 1500 ms measurement window; `benches/schedules.rs`: 500 ms warm-up, 1500 ms measurement window; 3 runs (`pub-1`..`pub-3`) |
 | Correctness gate | `verify_all()` confirms bit-exact LUT, scalar gather/scatter, LDPC puncture/depuncture, circular select/fold, and row-gather equivalence before timing |
 
 ### Permissive Competitors
@@ -37,53 +37,53 @@
 
 | Operation | Elements (`n`) | `ratematch` (`ns/op`) | `aff3ct` (`ns/op`) | `comnum-fec` (`ns/op`) | `pccc` (`ns/op`) | `ratematch` (`Melem/s`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| QPP (`qpp`) | 256 | 446 / 764 | 12300 / 21300 | 1490 / 2280 | — | 574 / 335 |
-| QPP (`qpp`) | 1024 | 1700 / 2930 | 16700 / 32300 | 5680 / 8970 | — | 602 / 349 |
-| QPP (`qpp`) | 4096 | 6680 / 11800 | 42200 / 87400 | 22600 / 35800 | — | 613 / 346 |
-| Rectangular (`32` cols) | 256 | 312 / 520 | 191 / 362 | 335 / 535 | — | 819 / 492 |
-| Rectangular (`32` cols) | 1024 | 1340 / 2200 | 761 / 1550 | 1310 / 2070 | — | 765 / 465 |
-| Rectangular (`32` cols) | 4096 | 4920 / 8370 | 2980 / 5070 | 5240 / 8230 | — | 833 / 489 |
-| From permutation (`permutation`) | 256 | 236 / 416 | — | — | 2890 / 5340 | 1090 / 615 |
-| From permutation (`permutation`) | 1024 | 899 / 1540 | — | — | 12900 / 23600 | 1140 / 665 |
-| From permutation (`permutation`) | 4096 | 3800 / 7800 | — | — | 68300 / 129000 | 1080 / 525 |
+| QPP (`qpp`) | 256 | 345 / 636 | 12500 / 21100 | 1420 / 2290 | — | 743 / 403 |
+| QPP (`qpp`) | 1024 | 1330 / 2380 | 16600 / 32000 | 5610 / 8980 | — | 771 / 430 |
+| QPP (`qpp`) | 4096 | 5020 / 9010 | 42700 / 87100 | 22300 / 35700 | — | 816 / 454 |
+| Rectangular (`32` cols) | 256 | 219 / 429 | 191 / 359 | 332 / 534 | — | 1170 / 597 |
+| Rectangular (`32` cols) | 1024 | 910 / 1420 | 753 / 1570 | 1310 / 2070 | — | 1130 / 720 |
+| Rectangular (`32` cols) | 4096 | 3220 / 5680 | 2800 / 5080 | 5240 / 8220 | — | 1270 / 721 |
+| From permutation (`permutation`) | 256 | 150 / 292 | — | — | 2980 / 6170 | 1710 / 878 |
+| From permutation (`permutation`) | 1024 | 495 / 995 | — | — | 12900 / 23700 | 2070 / 1030 |
+| From permutation (`permutation`) | 4096 | 1990 / 3860 | — | — | 70000 / 128000 | 2060 / 1060 |
 
 ### Forward Scalar Gather
 
 | Operation | Elements (`n`) | `ratematch` (`ns/op`) | `aff3ct` (`ns/op`) | `comnum-fec` (`ns/op`) | `pccc` (`ns/op`) | `ratematch` (`Melem/s`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| QPP (`f32`) | 256 | 65.5 / 128 | 66.6 / 144 | 69.5 / 132 | 120 / 229 | 3910 / 2010 |
-| QPP (`f32`) | 1024 | 229 / 474 | 230 / 515 | 241 / 495 | 447 / 879 | 4470 / 2160 |
-| QPP (`f32`) | 4096 | 886 / 1890 | 891 / 2790 | 912 / 2020 | 2210 / 4210 | 4620 / 2170 |
-| Circular select (`3n/4`, `f32`) | 256 | 51.1 / 98.9 | — | 55.8 / 102 | — | 3760 / 1940 |
-| Circular select (`3n/4`, `f32`) | 1024 | 174 / 396 | — | 186 / 379 | — | 4410 / 1940 |
-| Circular select (`3n/4`, `f32`) | 4096 | 665 / 1540 | — | 686 / 1450 | — | 4620 / 1990 |
-| LDPC puncture (`3n/4`, `i32`) | 256 | 52.9 / 98.3 | 26.9 / 50.4 | — | — | 3630 / 1950 |
-| LDPC puncture (`3n/4`, `i32`) | 1024 | 175 / 393 | 34.7 / 65.3 | — | — | 4390 / 1960 |
-| LDPC puncture (`3n/4`, `i32`) | 4096 | 666 / 1680 | 86.8 / 203 | — | — | 4610 / 1830 |
+| QPP (`f32`) | 256 | 45.1 / 114 | 66.5 / 144 | 68.7 / 137 | 120 / 230 | 5680 / 2240 |
+| QPP (`f32`) | 1024 | 173 / 420 | 230 / 519 | 240 / 518 | 448 / 887 | 5920 / 2440 |
+| QPP (`f32`) | 4096 | 693 / 1690 | 891 / 2790 | 912 / 2050 | 2220 / 4220 | 5910 / 2430 |
+| Circular select (`3n/4`, `f32`) | 256 | 8.31 / 19.7 | — | 55.7 / 109 | — | 23100 / 9730 |
+| Circular select (`3n/4`, `f32`) | 1024 | 18.6 / 47.5 | — | 185 / 419 | — | 41200 / 16200 |
+| Circular select (`3n/4`, `f32`) | 4096 | 49.9 / 88.6 | — | 684 / 1500 | — | 61500 / 34700 |
+| LDPC puncture (`3n/4`, `i32`) | 256 | 9.88 / 20.4 | 26.9 / 50.4 | — | — | 19400 / 9390 |
+| LDPC puncture (`3n/4`, `i32`) | 1024 | 22.4 / 48.6 | 33.7 / 72.4 | — | — | 34400 / 15800 |
+| LDPC puncture (`3n/4`, `i32`) | 4096 | 81.5 / 182 | 86.2 / 204 | — | — | 37700 / 16900 |
 
-Note: `comnum-fec` allocates a new output `Vec` on each `interleave`/`select`/`deinterleave` call, whereas `ratematch`, `aff3ct`, and `pccc` write into caller-provided buffers. `aff3ct::module::Puncturer_LDPC` copies 12 contiguous lifting blocks of size `Z = n/16` via block `std::copy`, whereas `ratematch::Schedule::keep` + `gather_into` traverses arbitrary coordinate-level index schedules.
+Note: `comnum-fec` allocates a new output `Vec` on each `interleave`/`select`/`deinterleave` call, whereas `ratematch`, `aff3ct`, and `pccc` write into caller-provided buffers. For schedules dominated by contiguous unit-stride runs (such as block-aligned LDPC puncturing, circular selection, shortening, and identity), `ratematch` coalesces runs internally and transfers contiguous spans via slice copies, while using fixed four-element chunked element indexing for scattered maps.
 
 ### Reverse Scalar Scatter & Fold
 
 | Operation | Elements (`n`) | `ratematch` (`ns/op`) | `aff3ct` (`ns/op`) | `comnum-fec` (`ns/op`) | `pccc` (`ns/op`) | `ratematch` (`Melem/s`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| QPP deinterleave (`f32`) | 256 | 67.9 / 135 | 66.7 / 143 | 99.4 / 165 | 120 / 229 | 3770 / 1900 |
-| QPP deinterleave (`f32`) | 1024 | 234 / 503 | 230 / 699 | 376 / 656 | 448 / 882 | 4380 / 2030 |
-| QPP deinterleave (`f32`) | 4096 | 932 / 2270 | 895 / 2820 | 1580 / 2580 | 2200 / 4290 | 4400 / 1800 |
-| Circular fold (`2n -> n`, `f64`) | 256 | 152 / 336 | — | 149 / 308 | — | 3360 / 1530 |
-| Circular fold (`2n -> n`, `f64`) | 1024 | 578 / 1210 | — | 572 / 1210 | — | 3540 / 1690 |
-| Circular fold (`2n -> n`, `f64`) | 4096 | 2900 / 5850 | — | 3760 / 6750 | — | 2820 / 1400 |
-| LDPC depuncture (`3n/4 -> n`, `f32`) | 256 | 253 / 446 | 33.5 / 60.7 | — | — | 1010 / 574 |
-| LDPC depuncture (`3n/4 -> n`, `f32`) | 1024 | 909 / 1690 | 42.7 / 88.7 | — | — | 1130 / 606 |
-| LDPC depuncture (`3n/4 -> n`, `f32`) | 4096 | 3450 / 6610 | 105 / 221 | — | — | 1190 / 620 |
+| QPP deinterleave (`f32`) | 256 | 56.9 / 116 | 66.7 / 144 | 100 / 167 | 120 / 234 | 4500 / 2220 |
+| QPP deinterleave (`f32`) | 1024 | 221 / 439 | 230 / 702 | 366 / 656 | 447 / 886 | 4640 / 2330 |
+| QPP deinterleave (`f32`) | 4096 | 956 / 1740 | 892 / 2810 | 1660 / 2610 | 2200 / 4280 | 4280 / 2350 |
+| Circular fold (`2n -> n`, `f64`) | 256 | 62.0 / 133 | — | 153 / 307 | — | 8260 / 3860 |
+| Circular fold (`2n -> n`, `f64`) | 1024 | 254 / 427 | — | 590 / 1210 | — | 8050 / 4800 |
+| Circular fold (`2n -> n`, `f64`) | 4096 | 1280 / 2740 | — | 3310 / 6890 | — | 6390 / 2990 |
+| LDPC depuncture (`3n/4 -> n`, `f32`) | 256 | 14.9 / 26.9 | 32.4 / 61.1 | — | — | 17100 / 9520 |
+| LDPC depuncture (`3n/4 -> n`, `f32`) | 1024 | 30.5 / 52.5 | 52.3 / 84.6 | — | — | 33600 / 19500 |
+| LDPC depuncture (`3n/4 -> n`, `f32`) | 4096 | 104 / 208 | 105 / 211 | — | — | 39300 / 19700 |
 
 ### Fixed-Stride Row Gather (`code_len = 1024`, `f32`)
 
 | Stride (`q`) | `ratematch` (`ns/op`) | `aff3ct` (`ns/op`) | `ratematch` (`Melem/s`) | `aff3ct` (`Melem/s`) |
 | ---: | ---: | ---: | ---: | ---: |
-| 4 | 1980 / 3100 | 416 / 924 | 2070 / 1320 | 9840 / 4430 |
-| 16 | 2390 / 5780 | 2790 / 7860 | 6860 / 2830 | 5880 / 2080 |
-| 64 | 6810 / 11000 | 6850 / 11800 | 9620 / 5940 | 9570 / 5530 |
+| 4 | 1870 / 2930 | 411 / 921 | 2190 / 1400 | 9970 / 4450 |
+| 16 | 2200 / 5550 | 2710 / 7840 | 7450 / 2950 | 6040 / 2090 |
+| 64 | 5660 / 11100 | 6910 / 11900 | 11600 / 5920 | 9480 / 5520 |
 
 ## `ratematch` Public-API Baselines (No Direct Permissive Competitor)
 
@@ -98,53 +98,51 @@ No standalone permissive competitor implementation with equivalent semantics was
 
 | Operation | Elements (`n`) | Latency (`ns/op`) | Throughput (`Melem/s`) |
 | --- | ---: | ---: | ---: |
-| `Schedule::from_indices` | 256 / 1024 / 4096 | 487 / 1860 / 7360 *(Golden Cove)* · 812 / 3160 / 12500 *(Willow Cove)* | 526 / 551 / 556 *(GC)* · 315 / 324 / 327 *(WC)* |
-| `Schedule::keep` (`3n/4`) | 256 / 1024 / 4096 | 622 / 2410 / 9320 *(GC)* · 999 / 3820 / 15100 *(WC)* | 412 / 424 / 439 *(GC)* · 256 / 268 / 271 *(WC)* |
-| `Schedule::circular` (`3n/2`) | 256 / 1024 / 4096 | 952 / 3670 / 14400 *(GC)* · 1670 / 6380 / 27900 *(WC)* | 269 / 279 / 285 *(GC)* · 153 / 161 / 147 *(WC)* |
-| `interleave::rectangular` (`32` cols) | 256 / 1024 / 4096 | 311 / 1210 / 4960 *(GC)* · 520 / 2090 / 8340 *(WC)* | 822 / 843 / 826 *(GC)* · 493 / 491 / 491 *(WC)* |
-| `interleave::permuted_columns` (`32` cols) | 256 / 1024 / 4096 | 364 / 1260 / 5010 *(GC)* · 631 / 2060 / 8690 *(WC)* | 704 / 810 / 818 *(GC)* · 405 / 497 / 471 *(WC)* |
-| `interleave::triangular` | 256 / 1024 / 4096 | 324 / 1230 / 4930 *(GC)* · 600 / 2350 / 9050 *(WC)* | 791 / 830 / 830 *(GC)* · 427 / 435 / 452 *(WC)* |
-| `interleave::bit_reversal` | 256 / 1024 / 4096 | 443 / 1690 / 6600 *(GC)* · 946 / 3670 / 14400 *(WC)* | 578 / 607 / 621 *(GC)* · 271 / 279 / 285 *(WC)* |
-| `interleave::qpp` | 256 / 1024 / 4096 | 432 / 1720 / 6710 *(GC)* · 764 / 2950 / 11700 *(WC)* | 593 / 597 / 610 *(GC)* · 335 / 348 / 349 *(WC)* |
-| `Schedule::then` (`qpp -> circular`) | 256 / 1024 / 4096 | 446 / 1740 / 7290 *(GC)* · 776 / 3040 / 12400 *(WC)* | 430 / 442 / 421 *(GC)* · 247 / 252 / 247 *(WC)* |
-| `Schedule::then` (`permuted_cols -> repeat`) | 256 / 1024 / 4096 | 869 / 3420 / 19400 *(GC)* · 1570 / 6320 / 33500 *(WC)* | 589 / 599 / 423 *(GC)* · 326 / 324 / 244 *(WC)* |
+| `Schedule::from_indices` | 256 / 1024 / 4096 | 505 / 1940 / 7690 *(GC)* · 860 / 3230 / 13000 *(WC)* | 507 / 529 / 532 *(GC)* · 298 / 317 / 315 *(WC)* |
+| `Schedule::keep` (`3n/4`) | 256 / 1024 / 4096 | 645 / 2470 / 9630 *(GC)* · 1080 / 4020 / 15600 *(WC)* | 397 / 415 / 425 *(GC)* · 237 / 255 / 262 *(WC)* |
+| `Schedule::circular` (`3n/2`) | 256 / 1024 / 4096 | 1070 / 3690 / 14800 *(GC)* · 1820 / 6690 / 28900 *(WC)* | 240 / 277 / 276 *(GC)* · 140 / 153 / 142 *(WC)* |
+| `interleave::rectangular` (`32` cols) | 256 / 1024 / 4096 | 218 / 903 / 3240 *(GC)* · 428 / 1550 / 5720 *(WC)* | 1170 / 1130 / 1260 *(GC)* · 599 / 662 / 716 *(WC)* |
+| `interleave::permuted_columns` (`32` cols) | 256 / 1024 / 4096 | 268 / 867 / 3310 *(GC)* · 476 / 1450 / 5840 *(WC)* | 956 / 1180 / 1240 *(GC)* · 538 / 705 / 701 *(WC)* |
+| `interleave::triangular` | 256 / 1024 / 4096 | 228 / 839 / 3250 *(GC)* · 462 / 1700 / 6030 *(WC)* | 1120 / 1220 / 1260 *(GC)* · 554 / 601 / 679 *(WC)* |
+| `interleave::bit_reversal` | 256 / 1024 / 4096 | 332 / 1280 / 4770 *(GC)* · 786 / 3020 / 11400 *(WC)* | 771 / 800 / 858 *(GC)* · 326 / 339 / 359 *(WC)* |
+| `interleave::qpp` | 256 / 1024 / 4096 | 340 / 1330 / 5130 *(GC)* · 634 / 2360 / 9020 *(WC)* | 752 / 768 / 798 *(GC)* · 404 / 435 / 454 *(WC)* |
+| `Schedule::then` (`qpp -> circular`) | 256 / 1024 / 4096 | 464 / 1910 / 7390 *(GC)* · 820 / 3210 / 12700 *(WC)* | 414 / 402 / 416 *(GC)* · 234 / 239 / 241 *(WC)* |
+| `Schedule::then` (`permuted_cols -> repeat`) | 256 / 1024 / 4096 | 994 / 3700 / 19700 *(GC)* · 1660 / 6670 / 33400 *(WC)* | 515 / 553 / 415 *(GC)* · 308 / 307 / 245 *(WC)* |
 
 ### Prepared Transfers & Fibre Scans (`benches/schedules.rs`)
 
 | Operation | Shape | Latency (`ns/op`) | Throughput (`Melem/s`) |
 | --- | --- | ---: | ---: |
-| `gather_into` (`identity`, `f32`) | 256 / 1024 / 4096 | 65.5 / 229 / 894 *(GC)* · 128 / 473 / 1860 *(WC)* | 3910 / 4460 / 4580 *(GC)* · 2000 / 2160 / 2210 *(WC)* |
-| `gather_into` (`circular_puncture`, `3n/4`) | 256 / 1024 / 4096 | 51.9 / 175 / 666 *(GC)* · 98.4 / 358 / 1400 *(WC)* | 3700 / 4390 / 4610 *(GC)* · 1950 / 2150 / 2200 *(WC)* |
-| `gather_into` (`circular_repeat`, `2n`) | 256 / 1024 / 4096 | 120 / 448 / 1820 *(GC)* · 244 / 934 / 3900 *(WC)* | 4280 / 4570 / 4500 *(GC)* · 2100 / 2190 / 2100 *(WC)* |
-| `scatter_into` (`bijection_qpp`, `f32`) | 256 / 1024 / 4096 | 116 / 234 / 1320 *(GC)* · 133 / 736 / 2330 *(WC)* | 2200 / 4370 / 3110 *(GC)* · 1930 / 1390 / 1760 *(WC)* |
-| `scatter_into` (`injective_circular`, `3n/4`) | 256 / 1024 / 4096 | 237 / 897 / 3440 *(GC)* · 435 / 1650 / 6620 *(WC)* | 1080 / 1140 / 1190 *(GC)* · 588 / 620 / 619 *(WC)* |
-| `fold_into` (`repeated_circular`, `2n`, `f32`) | 256 / 1024 / 4096 | 175 / 688 / 2520 *(GC)* · 302 / 1180 / 4830 *(WC)* | 2920 / 2980 / 3250 *(GC)* · 1700 / 1730 / 1690 *(WC)* |
-| `accumulate_assign` (`harq_3rounds`, `3n/2`, `f32`) | 256 / 1024 / 4096 | 131 / 461 / 1830 *(GC)* · 263 / 936 / 3780 *(WC)* | 2940 / 3330 / 3360 *(GC)* · 1460 / 1640 / 1620 *(WC)* |
-| `gather_rows_into` (`qpp`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 1880 / 2430 / 7000 *(GC)* · 3100 / 6320 / 13900 *(WC)* | 2180 / 6730 / 9370 *(GC)* · 1320 / 2590 / 4710 *(WC)* |
-| `scatter_rows_into` (`bijection_qpp`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 2090 / 1950 / 6360 *(GC)* · 3130 / 6190 / 11000 *(WC)* | 1960 / 8400 / 10300 *(GC)* · 1310 / 2650 / 5950 *(WC)* |
-| `scatter_rows_into` (`injective_circular`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 2490 / 2270 / 5780 *(GC)* · 3940 / 5590 / 10700 *(WC)* | 1640 / 7220 / 11300 *(GC)* · 1040 / 2930 / 6110 *(WC)* |
-| `accumulate_rows_assign` (`repeated_circular`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 3000 / 3930 / 16000 *(GC)* · 6100 / 7640 / 30200 *(WC)* | 2730 / 8350 / 8170 *(GC)* · 1340 / 4290 / 4350 *(WC)* |
-| `fibre` full scan (`sparse_puncture`) | 256 / 1024 / 4096 | 300 / 1120 / 4400 *(GC)* · 634 / 2460 / 9770 *(WC)* | 853 / 916 / 931 *(GC)* · 404 / 416 / 419 *(WC)* |
-| `fibre` full scan (`repeated_circular`) | 256 / 1024 / 4096 | 367 / 1430 / 5620 *(GC)* · 701 / 2760 / 10900 *(WC)* | 698 / 715 / 729 *(GC)* · 365 / 372 / 376 *(WC)* |
+| `gather_into` (`identity`, `f32`) | 256 / 1024 / 4096 | 7.90 / 20.7 / 92.9 *(GC)* · 15.8 / 68.1 / 140 *(WC)* | 32400 / 49500 / 44100 *(GC)* · 16200 / 15000 / 29200 *(WC)* |
+| `gather_into` (`circular_puncture`, `3n/4`) | 256 / 1024 / 4096 | 7.58 / 21.0 / 49.6 *(GC)* · 14.8 / 39.5 / 80.2 *(WC)* | 25300 / 36600 / 62000 *(GC)* · 13000 / 19500 / 38300 *(WC)* |
+| `gather_into` (`circular_repeat`, `2n`) | 256 / 1024 / 4096 | 16.1 / 41.2 / 186 *(GC)* · 30.1 / 115 / 273 *(WC)* | 31800 / 49700 / 44000 *(GC)* · 17000 / 17800 / 30000 *(WC)* |
+| `scatter_into` (`bijection_qpp`, `f32`) | 256 / 1024 / 4096 | 57.1 / 221 / 919 *(GC)* · 118 / 439 / 1750 *(WC)* | 4490 / 4630 / 4460 *(GC)* · 2160 / 2340 / 2340 *(WC)* |
+| `scatter_into` (`injective_circular`, `3n/4`) | 256 / 1024 / 4096 | 9.40 / 25.1 / 87.0 *(GC)* · 16.1 / 51.6 / 117 *(WC)* | 27200 / 40900 / 47100 *(GC)* · 15900 / 19800 / 34900 *(WC)* |
+| `fold_into` (`repeated_circular`, `2n`, `f32`) | 256 / 1024 / 4096 | 35.0 / 136 / 477 *(GC)* · 74.4 / 236 / 932 *(WC)* | 14600 / 15000 / 17200 *(GC)* · 6880 / 8690 / 8790 *(WC)* |
+| `accumulate_assign` (`harq_3rounds`, `3n/2`, `f32`) | 256 / 1024 / 4096 | 34.3 / 116 / 523 *(GC)* · 73.0 / 247 / 1000 *(WC)* | 11200 / 13200 / 11700 *(GC)* · 5260 / 6220 / 6120 *(WC)* |
+| `gather_rows_into` (`qpp`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 2100 / 2260 / 5590 *(GC)* · 3260 / 5390 / 11000 *(WC)* | 1950 / 7250 / 11700 *(GC)* · 1260 / 3040 / 5980 *(WC)* |
+| `scatter_rows_into` (`bijection_qpp`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 2100 / 2010 / 7900 *(GC)* · 3070 / 6820 / 14300 *(WC)* | 1950 / 8170 / 8290 *(GC)* · 1330 / 2400 / 4580 *(WC)* |
+| `scatter_rows_into` (`injective_circular`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 113 / 1050 / 4010 *(GC)* · 178 / 1670 / 6320 *(WC)* | 36100 / 15600 / 16300 *(GC)* · 23000 / 9840 / 10400 *(WC)* |
+| `accumulate_rows_assign` (`repeated_circular`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 2370 / 3430 / 15200 *(GC)* · 4560 / 7720 / 31300 *(WC)* | 3450 / 9570 / 8600 *(GC)* · 1800 / 4250 / 4190 *(WC)* |
+| `fibre` full scan (`sparse_puncture`) | 256 / 1024 / 4096 | 301 / 1120 / 4400 *(GC)* · 631 / 2340 / 9770 *(WC)* | 851 / 911 / 930 *(GC)* · 406 / 437 / 419 *(WC)* |
+| `fibre` full scan (`repeated_circular`) | 256 / 1024 / 4096 | 367 / 1430 / 5630 *(GC)* · 724 / 2750 / 10900 *(WC)* | 698 / 716 / 728 *(GC)* · 354 / 372 / 376 *(WC)* |
 
 ## Unstable Cells
 
-Under `setarch -R` across independent process invocations (`pub-1`..`pub-3`), the following cells exhibited bimodal spread exceeding 25% of the median due to heap placement / store-to-load forwarding phase shifts on scattered writes or repeated folds:
+Under `setarch -R` across independent process invocations (`pub-1`..`pub-3`), the following cells exhibited bimodal or run-to-run spread exceeding 25% of the median due to microarchitectural placement, memory disambiguation, or 4K-aliasing shifts:
 
-- `reverse_transfer/scatter_into/bijection_qpp/1024`: Golden Cove `234 / 446 / 234` ns; Willow Cove `489 / 736 / 888` ns.
-- `reverse_transfer/scatter_into/bijection_qpp/4096`: Golden Cove `1020 / 1320 / 2630` ns; Willow Cove `2330 / 3060 / 1990` ns.
-- `reverse_transfer/qpp_deinterleave_f32/4096/ratematch`: Golden Cove `906 / 1460 / 932` ns.
-- `reverse_transfer/qpp_deinterleave_f32/4096/aff3ct`: Golden Cove `1330 / 895 / 889` ns.
-- `reverse_transfer/qpp_deinterleave_f32/1024/aff3ct`: Willow Cove `515 / 699 / 699` ns.
-- `reverse_transfer/qpp_deinterleave_f32/256/comnum_fec_alloc` & `1024/comnum_fec_alloc`: Golden Cove `99.4 / 312 / 99.4` ns (`n=256`); Willow Cove `1010 / 656 / 655` ns (`n=1024`).
-- `forward_gather/qpp_f32/256/pccc`: Golden Cove `120 / 179 / 119` ns.
-- `reverse_transfer/fold_into/repeated_circular/{256, 1024}`: Golden Cove `175 / 173 / 233` ns (`n=256`) and `905 / 684 / 688` ns (`n=1024`).
-- `compose_and_fibre/then/{qpp_circular/256, permuted_cols_repeat/1024}`: Golden Cove `446 / 441 / 565` ns and `3300 / 3420 / 4260` ns.
-- `row_movement/accumulate_rows_assign/repeated_circular/s4`: Willow Cove `7520 / 5780 / 6100` ns.
-- `row_movement/scatter_rows_into/injective_circular/s16`: Willow Cove `5590 / 7780 / 5590` ns.
+- `construct/from_perm/256/pccc`: Golden Cove `4060 / 2940 / 2980` ns; Willow Cove `5380 / 6170 / 7070` ns.
+- `forward_gather/circular_select_f32/4096/ratematch`: Golden Cove `49.9 / 49.9 / 72.6` ns.
+- `reverse_transfer/circular_fold_f64/4096/comnum_fec`: Golden Cove `4950 / 3310 / 3310` ns.
+- `reverse_transfer/ldpc_depuncture_f32/1024/ratematch`: Golden Cove `35.4 / 30.5 / 26.3` ns.
+- `reverse_transfer/qpp_deinterleave_f32/1024/comnum_fec_alloc`: Willow Cove `1130 / 656 / 655` ns.
+- `reverse_transfer/qpp_deinterleave_f32/256/pccc`: Willow Cove `234 / 297 / 232` ns.
+- `reverse_transfer/qpp_deinterleave_f32/4096/comnum_fec_alloc`: Golden Cove `1490 / 2010 / 1660` ns.
+- `reverse_transfer/scatter_into/injective_circular/256`: Willow Cove `16.1 / 21.0 / 16.1` ns.
+- `scalar_gather/identity/1024`: Willow Cove `68.1 / 44.5 / 68.1` ns.
 
 ## Caveats & Measurement Details
 
 - Every cell reports the median of three independent Criterion baseline medians (`pub-1`, `pub-2`, `pub-3`), each measured in single-threaded mode on an isolated CPU core under the exclusive host benchmark lock with ASLR disabled (`setarch -R`).
 - `benches/compare/` verifies bit-exact equivalence (`verify_all()`) across all compared libraries before running Criterion measurement loops.
-- `ratematch` `Schedule::construct` benchmarks build both the forward index map and the eager 3-vector CSR inverse fibre structure (`fibre_offsets` and `fibre_positions`), whereas `comnum_fec` constructs only the forward permutation vector (and `aff3ct::tools::Interleaver_core_LTE` constructs forward + inverse LUTs in `uint32_t`).
+- `ratematch` `Schedule::construct` benchmarks build both the forward index map and the eager 3-vector CSR inverse fibre structure (`fibre_offsets` and `fibre_positions`) plus canonical run metadata when compressed, whereas `comnum_fec` constructs only the forward permutation vector (and `aff3ct::tools::Interleaver_core_LTE` constructs forward + inverse LUTs in `uint32_t`).
