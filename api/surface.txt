@@ -1,0 +1,190 @@
+pub mod ratematch
+pub mod ratematch::interleave
+pub enum ratematch::interleave::Padding
+pub ratematch::interleave::Padding::Leading
+pub ratematch::interleave::Padding::Trailing
+impl core::clone::Clone for ratematch::interleave::Padding
+pub fn ratematch::interleave::Padding::clone(&self) -> Self
+impl core::cmp::Eq for ratematch::interleave::Padding
+impl core::cmp::PartialEq for ratematch::interleave::Padding
+pub fn ratematch::interleave::Padding::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ratematch::interleave::Padding
+pub fn ratematch::interleave::Padding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ratematch::interleave::Padding
+impl core::marker::StructuralPartialEq for ratematch::interleave::Padding
+impl core::marker::Freeze for ratematch::interleave::Padding
+impl core::marker::Send for ratematch::interleave::Padding
+impl core::marker::Sync for ratematch::interleave::Padding
+impl core::marker::Unpin for ratematch::interleave::Padding
+impl core::marker::UnsafeUnpin for ratematch::interleave::Padding
+impl core::panic::unwind_safe::RefUnwindSafe for ratematch::interleave::Padding
+impl core::panic::unwind_safe::UnwindSafe for ratematch::interleave::Padding
+pub fn ratematch::interleave::bit_reversal(usize) -> core::result::Result<ratematch::schedule::Schedule, ratematch::RateMatchError>
+pub fn ratematch::interleave::permuted_columns(usize, &[u32], ratematch::interleave::Padding) -> core::result::Result<ratematch::schedule::Schedule, ratematch::RateMatchError>
+pub fn ratematch::interleave::qpp(usize, u32, u32) -> core::result::Result<ratematch::schedule::Schedule, ratematch::RateMatchError>
+pub fn ratematch::interleave::rectangular(usize, usize, ratematch::interleave::Padding) -> core::result::Result<ratematch::schedule::Schedule, ratematch::RateMatchError>
+pub fn ratematch::interleave::subblocks(usize, &[u32]) -> core::result::Result<ratematch::schedule::Schedule, ratematch::RateMatchError>
+pub fn ratematch::interleave::triangular(usize) -> core::result::Result<ratematch::schedule::Schedule, ratematch::RateMatchError>
+pub mod ratematch::schedule
+pub enum ratematch::schedule::Coordinate
+pub ratematch::schedule::Coordinate::Punctured
+pub ratematch::schedule::Coordinate::Shortened
+pub ratematch::schedule::Coordinate::Transmitted
+impl core::clone::Clone for ratematch::schedule::Coordinate
+pub fn ratematch::schedule::Coordinate::clone(&self) -> Self
+impl core::cmp::Eq for ratematch::schedule::Coordinate
+impl core::cmp::PartialEq for ratematch::schedule::Coordinate
+pub fn ratematch::schedule::Coordinate::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ratematch::schedule::Coordinate
+pub fn ratematch::schedule::Coordinate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ratematch::schedule::Coordinate
+impl core::marker::StructuralPartialEq for ratematch::schedule::Coordinate
+impl core::marker::Freeze for ratematch::schedule::Coordinate
+impl core::marker::Send for ratematch::schedule::Coordinate
+impl core::marker::Sync for ratematch::schedule::Coordinate
+impl core::marker::Unpin for ratematch::schedule::Coordinate
+impl core::marker::UnsafeUnpin for ratematch::schedule::Coordinate
+impl core::panic::unwind_safe::RefUnwindSafe for ratematch::schedule::Coordinate
+impl core::panic::unwind_safe::UnwindSafe for ratematch::schedule::Coordinate
+pub struct ratematch::schedule::BoundSchedule<'a>
+impl<'a> ratematch::schedule::BoundSchedule<'a>
+pub fn ratematch::schedule::BoundSchedule<'a>::classify(&self, usize) -> ratematch::schedule::Coordinate
+pub fn ratematch::schedule::BoundSchedule<'a>::punctured_count(&self) -> usize
+pub fn ratematch::schedule::BoundSchedule<'a>::schedule(&self) -> &'a ratematch::schedule::Schedule
+pub fn ratematch::schedule::BoundSchedule<'a>::shortened_count(&self) -> usize
+pub fn ratematch::schedule::BoundSchedule<'a>::shortening(&self) -> &'a ratematch::schedule::Shortening
+impl<'a> core::clone::Clone for ratematch::schedule::BoundSchedule<'a>
+pub fn ratematch::schedule::BoundSchedule<'a>::clone(&self) -> Self
+impl<'a> core::cmp::Eq for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::cmp::PartialEq for ratematch::schedule::BoundSchedule<'a>
+pub fn ratematch::schedule::BoundSchedule<'a>::eq(&self, &Self) -> bool
+impl<'a> core::fmt::Debug for ratematch::schedule::BoundSchedule<'a>
+pub fn ratematch::schedule::BoundSchedule<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::marker::StructuralPartialEq for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::marker::Freeze for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::marker::Send for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::marker::Sync for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::marker::Unpin for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::marker::UnsafeUnpin for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for ratematch::schedule::BoundSchedule<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for ratematch::schedule::BoundSchedule<'a>
+pub struct ratematch::schedule::Schedule
+impl ratematch::schedule::Schedule
+pub fn ratematch::schedule::Schedule::accumulate_assign<T, A, U>(&self, &[T], &mut [A], U) where U: core::ops::function::FnMut(&mut A, &T)
+pub fn ratematch::schedule::Schedule::accumulate_rows_assign<T, A, U>(&self, &[T], usize, &mut [A], U) where U: core::ops::function::FnMut(&mut [A], &[T])
+pub fn ratematch::schedule::Schedule::fold_into<T, A, I, U>(&self, &[T], &mut [A], I, U) where I: core::ops::function::FnMut(usize) -> A, U: core::ops::function::FnMut(&mut A, &T)
+pub fn ratematch::schedule::Schedule::gather_into<T: core::marker::Copy>(&self, &[T], &mut [T])
+pub fn ratematch::schedule::Schedule::gather_rows_into<T: core::marker::Copy>(&self, &[T], usize, &mut [T])
+pub fn ratematch::schedule::Schedule::scatter_into<T: core::marker::Copy>(&self, &[T], T, &mut [T])
+pub fn ratematch::schedule::Schedule::scatter_rows_into<T: core::marker::Copy>(&self, &[T], usize, &[T], &mut [T])
+impl ratematch::schedule::Schedule
+pub fn ratematch::schedule::Schedule::circular(usize, usize, usize, &[u32]) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::code_len(&self) -> usize
+pub fn ratematch::schedule::Schedule::drop(usize, &[u32]) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::fibre(&self, usize) -> &[u32]
+pub fn ratematch::schedule::Schedule::from_indices(usize, &[u32]) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::identity(usize) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::inverse(&self) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::is_bijective(&self) -> bool
+pub fn ratematch::schedule::Schedule::is_injective(&self) -> bool
+pub fn ratematch::schedule::Schedule::is_surjective(&self) -> bool
+pub fn ratematch::schedule::Schedule::keep(usize, &[u32]) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::max_multiplicity(&self) -> usize
+pub fn ratematch::schedule::Schedule::multiplicity(&self, usize) -> usize
+pub fn ratematch::schedule::Schedule::omitted_count(&self) -> usize
+pub fn ratematch::schedule::Schedule::permutation(&[u32]) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::repeat(usize, usize) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::then(&self, &Self) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Schedule::transmitted_count(&self) -> usize
+pub fn ratematch::schedule::Schedule::tx_len(&self) -> usize
+pub fn ratematch::schedule::Schedule::tx_to_code(&self) -> &[u32]
+pub fn ratematch::schedule::Schedule::window(&self, core::ops::range::Range<usize>) -> core::result::Result<Self, ratematch::RateMatchError>
+impl core::cmp::Eq for ratematch::schedule::Schedule
+impl core::cmp::PartialEq for ratematch::schedule::Schedule
+pub fn ratematch::schedule::Schedule::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ratematch::schedule::Schedule
+pub fn ratematch::schedule::Schedule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ratematch::schedule::Schedule
+impl core::marker::Freeze for ratematch::schedule::Schedule
+impl core::marker::Send for ratematch::schedule::Schedule
+impl core::marker::Sync for ratematch::schedule::Schedule
+impl core::marker::Unpin for ratematch::schedule::Schedule
+impl core::marker::UnsafeUnpin for ratematch::schedule::Schedule
+impl core::panic::unwind_safe::RefUnwindSafe for ratematch::schedule::Schedule
+impl core::panic::unwind_safe::UnwindSafe for ratematch::schedule::Schedule
+pub struct ratematch::schedule::Shortening
+impl ratematch::schedule::Shortening
+pub fn ratematch::schedule::Shortening::bind<'a>(&'a self, &'a ratematch::schedule::Schedule) -> core::result::Result<ratematch::schedule::BoundSchedule<'a>, ratematch::RateMatchError>
+pub fn ratematch::schedule::Shortening::code_len(&self) -> usize
+pub fn ratematch::schedule::Shortening::contains(&self, usize) -> bool
+pub fn ratematch::schedule::Shortening::count(&self) -> usize
+pub fn ratematch::schedule::Shortening::indices(&self) -> &[u32]
+pub fn ratematch::schedule::Shortening::is_empty(&self) -> bool
+pub fn ratematch::schedule::Shortening::new(usize, &[u32]) -> core::result::Result<Self, ratematch::RateMatchError>
+pub fn ratematch::schedule::Shortening::selection(&self) -> core::result::Result<ratematch::schedule::Schedule, ratematch::RateMatchError>
+impl core::cmp::Eq for ratematch::schedule::Shortening
+impl core::cmp::PartialEq for ratematch::schedule::Shortening
+pub fn ratematch::schedule::Shortening::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ratematch::schedule::Shortening
+pub fn ratematch::schedule::Shortening::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ratematch::schedule::Shortening
+impl core::marker::Freeze for ratematch::schedule::Shortening
+impl core::marker::Send for ratematch::schedule::Shortening
+impl core::marker::Sync for ratematch::schedule::Shortening
+impl core::marker::Unpin for ratematch::schedule::Shortening
+impl core::marker::UnsafeUnpin for ratematch::schedule::Shortening
+impl core::panic::unwind_safe::RefUnwindSafe for ratematch::schedule::Shortening
+impl core::panic::unwind_safe::UnwindSafe for ratematch::schedule::Shortening
+#[non_exhaustive] pub enum ratematch::RateMatchError
+pub ratematch::RateMatchError::DuplicateIndex
+pub ratematch::RateMatchError::DuplicateIndex::index: u32
+pub ratematch::RateMatchError::GeometryOverflow
+pub ratematch::RateMatchError::GeometryOverflow::count: usize
+pub ratematch::RateMatchError::GeometryOverflow::factor: usize
+pub ratematch::RateMatchError::IndexOutOfRange
+pub ratematch::RateMatchError::IndexOutOfRange::bound: usize
+pub ratematch::RateMatchError::IndexOutOfRange::index: u32
+pub ratematch::RateMatchError::IndexOutOfRange::position: usize
+pub ratematch::RateMatchError::InvalidStart
+pub ratematch::RateMatchError::InvalidStart::len: usize
+pub ratematch::RateMatchError::InvalidStart::start: usize
+pub ratematch::RateMatchError::InvalidWindow
+pub ratematch::RateMatchError::InvalidWindow::end: usize
+pub ratematch::RateMatchError::InvalidWindow::len: usize
+pub ratematch::RateMatchError::InvalidWindow::start: usize
+pub ratematch::RateMatchError::LengthMismatch
+pub ratematch::RateMatchError::LengthMismatch::expected: usize
+pub ratematch::RateMatchError::LengthMismatch::got: usize
+pub ratematch::RateMatchError::NoEligibleCoordinate
+pub ratematch::RateMatchError::NotBijective
+pub ratematch::RateMatchError::NotPermutation
+pub ratematch::RateMatchError::NotPermutation::index: u32
+pub ratematch::RateMatchError::NotPowerOfTwo
+pub ratematch::RateMatchError::NotPowerOfTwo::len: usize
+pub ratematch::RateMatchError::ReserveFailed
+pub ratematch::RateMatchError::ReserveFailed::bytes: usize
+pub ratematch::RateMatchError::ShortenedTransmitted
+pub ratematch::RateMatchError::ShortenedTransmitted::index: u32
+pub ratematch::RateMatchError::UnevenSubblocks
+pub ratematch::RateMatchError::UnevenSubblocks::blocks: usize
+pub ratematch::RateMatchError::UnevenSubblocks::len: usize
+pub ratematch::RateMatchError::ZeroColumns
+impl core::clone::Clone for ratematch::RateMatchError
+pub fn ratematch::RateMatchError::clone(&self) -> Self
+impl core::cmp::Eq for ratematch::RateMatchError
+impl core::cmp::PartialEq for ratematch::RateMatchError
+pub fn ratematch::RateMatchError::eq(&self, &Self) -> bool
+impl core::error::Error for ratematch::RateMatchError
+impl core::fmt::Debug for ratematch::RateMatchError
+pub fn ratematch::RateMatchError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ratematch::RateMatchError
+pub fn ratematch::RateMatchError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ratematch::RateMatchError
+impl core::marker::Freeze for ratematch::RateMatchError
+impl core::marker::Send for ratematch::RateMatchError
+impl core::marker::Sync for ratematch::RateMatchError
+impl core::marker::Unpin for ratematch::RateMatchError
+impl core::marker::UnsafeUnpin for ratematch::RateMatchError
+impl core::panic::unwind_safe::RefUnwindSafe for ratematch::RateMatchError
+impl core::panic::unwind_safe::UnwindSafe for ratematch::RateMatchError
