@@ -961,3 +961,151 @@ fn interleave_parameter_sweeps_against_independent_specs() {
         }
     }
 }
+
+#[test]
+fn run_compressed_and_scattered_branches_match_reference_semantics() {
+    let mut rng = SplitMix64::new(0xabcd_1234_5678_9abc);
+
+    // 1. Ascending injective runs with leading, middle, and trailing omitted gaps.
+    let mut ldpc_kept = Vec::with_capacity(192);
+    for blk in 0..4u32 {
+        let base = blk * 64;
+        ldpc_kept.extend(base..base + 48);
+    }
+    let lead_mid_trail: Vec<u32> = (16..48).chain(64..96).collect();
+    let mid_only: Vec<u32> = (0..40).chain(80..128).collect();
+    let asc_schedules = [
+        Schedule::keep(256, &ldpc_kept).unwrap(),
+        Schedule::keep(128, &lead_mid_trail).unwrap(),
+        Schedule::keep(128, &mid_only).unwrap(),
+        Schedule::drop(128, &(0..24).chain(96..128).collect::<Vec<u32>>()).unwrap(),
+    ];
+
+    // 2. Non-ascending injective runs (wrapping circular and permuted kept blocks).
+    let permuted_blocks: Vec<u32> = (128..192).chain(0..64).collect();
+    let wrap_schedules = [
+        Schedule::circular(128, 96, 96, &[0, 1, 2, 3]).unwrap(),
+        Schedule::keep(256, &permuted_blocks).unwrap(),
+    ];
+
+    // 3. Bijective run-compressed schedules.
+    let sub = subblocks(128, &[2, 0, 3, 1]).unwrap();
+    let sub_inv = sub.inverse().unwrap();
+    let bij_schedules = [Schedule::identity(128).unwrap(), sub, sub_inv];
+
+    // 4. Non-injective repeated run-compressed schedules.
+    let rep_schedules = [
+        Schedule::repeat(64, 3).unwrap(),
+        Schedule::circular(128, 24, 300, &[0, 1, 2, 3, 4, 5, 6, 7]).unwrap(),
+    ];
+
+    // 5. Scattered non-bijective injective schedules (runs empty) & zero-tx schedules.
+    let scattered_inj = [
+        Schedule::keep(128, &(0..128u32).step_by(4).collect::<Vec<u32>>()).unwrap(),
+        Schedule::keep(64, &[]).unwrap(),
+    ];
+
+    for sched in asc_schedules
+        .iter()
+        .chain(&wrap_schedules)
+        .chain(&bij_schedules)
+        .chain(&rep_schedules)
+        .chain(&scattered_inj)
+    {
+        verify_partition_and_queries(sched);
+        verify_adjoint_multiplicity_and_scatter(sched, &mut rng);
+        verify_non_associative_callback_order(sched, &mut rng);
+
+        // Exercise stride=1 and stride=4 in row gather/scatter/accumulate too.
+        for &stride in &[1usize, 4usize] {
+            let n = sched.code_len();
+            let m = sched.tx_len();
+            let src_rows: Vec<i64> = (0..n * stride).map(|_| rng.next_i64(200)).collect();
+            let mut gathered = vec![0i64; m * stride];
+            sched.gather_rows_into(&src_rows, stride, &mut gathered);
+            for (j, &c) in sched.tx_to_code().iter().enumerate() {
+                assert_eq!(
+                    &gathered[j * stride..(j + 1) * stride],
+                    &src_rows[c as usize * stride..(c as usize + 1) * stride]
+                );
+            }
+
+            if sched.is_injective() {
+                let fill: Vec<i64> = (0..stride).map(|k| -100 - k as i64).collect();
+                let mut scattered = vec![999i64; n * stride];
+                sched.scatter_rows_into(&gathered, stride, &fill, &mut scattered);
+                for i in 0..n {
+                    let expected = if sched.multiplicity(i) == 1 {
+                        &src_rows[i * stride..(i + 1) * stride]
+                    } else {
+                        fill.as_slice()
+                    };
+                    assert_eq!(&scattered[i * stride..(i + 1) * stride], expected);
+                }
+            }
+
+            let row_rx: Vec<(usize, i64)> = (0..m * stride)
+                .map(|idx| (idx / stride, rng.next_i64(200)))
+                .collect();
+            let mut acc_fast = vec![(0usize, 0i64); n * stride];
+            for (idx, slot) in acc_fast.iter_mut().enumerate() {
+                slot.0 = idx / stride;
+                slot.1 = rng.next_i64(50);
+            }
+            let mut acc_ref = acc_fast.clone();
+            sched.accumulate_rows_assign(&row_rx, stride, &mut acc_fast, |dst, src| {
+                for (d, s) in dst.iter_mut().zip(src) {
+                    d.1 = d.1.wrapping_mul(17).wrapping_add(s.1) ^ (s.0 as i64);
+                }
+            });
+            for (j, &c) in sched.tx_to_code().iter().enumerate() {
+                let dst = &mut acc_ref[c as usize * stride..(c as usize + 1) * stride];
+                let src = &row_rx[j * stride..(j + 1) * stride];
+                for (d, s) in dst.iter_mut().zip(src) {
+                    d.1 = d.1.wrapping_mul(17).wrapping_add(s.1) ^ (s.0 as i64);
+                }
+            }
+            assert_eq!(acc_fast, acc_ref);
+        }
+    }
+
+    // Canonical Schedule::eq across distinct constructor paths (run-compressed vs equivalent).
+    let indices_32: Vec<u32> = (0..32).collect();
+    let id = Schedule::identity(32).unwrap();
+    assert_eq!(id, rectangular(32, 1, Padding::Trailing).unwrap());
+    assert_eq!(id, subblocks(32, &[0]).unwrap());
+    assert_eq!(id, Schedule::permutation(&indices_32).unwrap());
+    assert_eq!(id, Schedule::from_indices(32, &indices_32).unwrap());
+
+    // Medium-run chunking path (> 2048 bytes and <= 8192 bytes, e.g. n = 4096 16-block LDPC keep).
+    let ldpc_4096_kept: Vec<u32> = (0..4u32)
+        .flat_map(|blk| {
+            let base = blk * 1024;
+            base..base + 768
+        })
+        .collect();
+    let ldpc_4096 = Schedule::keep(4096, &ldpc_4096_kept).unwrap();
+    let src_i32: Vec<i32> = (0..4096).map(|k| k * 3 - 500).collect();
+    let mut tx_i32 = vec![0i32; 3072];
+    ldpc_4096.gather_into(&src_i32, &mut tx_i32);
+    for (j, &idx) in ldpc_4096_kept.iter().enumerate() {
+        assert_eq!(tx_i32[j], src_i32[idx as usize]);
+    }
+    let src_f32: Vec<f32> = tx_i32.iter().map(|&v| v as f32).collect();
+    let mut out_f32 = vec![99.0f32; 4096];
+    ldpc_4096.scatter_into(&src_f32, -1.0f32, &mut out_f32);
+    for i in 0..4096usize {
+        let expected = if (i % 1024) < 768 {
+            src_i32[i] as f32
+        } else {
+            -1.0f32
+        };
+        assert_eq!(out_f32[i].to_bits(), expected.to_bits());
+    }
+
+    // >16-run stack overflow fallback in run extraction (32 subblocks).
+    let order_32 = rng.random_perm_vec(32);
+    let sub_32 = subblocks(256, &order_32).unwrap();
+    verify_partition_and_queries(&sub_32);
+    verify_bijection_roundtrip(&sub_32, &mut rng);
+}

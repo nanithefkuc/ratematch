@@ -189,8 +189,11 @@ fn deterministic_oom_reports_exact_reserve_failed() {
     oom_steps("keep", &[16, 12, 264, 12], || {
         Schedule::keep(65, &[3, 10, 64])
     });
-    oom_steps("drop", &[16, 252, 264, 252], || {
+    oom_steps("drop", &[16, 252, 264, 252, 16], || {
         Schedule::drop(65, &[3, 64])
+    });
+    oom_steps("identity (run-compressed)", &[64, 64, 68, 8], || {
+        Schedule::identity(16)
     });
     oom_steps("permutation", &[12, 12, 16], || {
         Schedule::permutation(&[2, 0, 1])
@@ -209,6 +212,11 @@ fn deterministic_oom_reports_exact_reserve_failed() {
 
     let bij = Schedule::permutation(&[2, 0, 1, 5, 3, 6, 4]).unwrap();
     oom_steps("inverse", &[28, 28, 32], || bij.inverse());
+
+    let sub_bij = interleave::subblocks(32, &[1, 0]).unwrap();
+    oom_steps("inverse (run-compressed)", &[128, 128, 132, 16], || {
+        sub_bij.inverse()
+    });
 
     // Shortening constructors and selection.
     oom_steps("Shortening::new", &[24, 12], || {
@@ -229,6 +237,11 @@ fn deterministic_oom_reports_exact_reserve_failed() {
     oom_steps("subblocks", &[8, 36, 36, 40], || {
         interleave::subblocks(9, &[2, 0, 1])
     });
+    oom_steps(
+        "subblocks (run-compressed)",
+        &[8, 128, 128, 132, 16],
+        || interleave::subblocks(32, &[1, 0]),
+    );
     oom_steps("triangular", &[40, 40, 44], || interleave::triangular(10));
     oom_steps("bit_reversal", &[32, 32, 36], || {
         interleave::bit_reversal(8)
@@ -245,6 +258,12 @@ fn deterministic_oom_reports_exact_reserve_failed() {
         Shortening::new(130, &[1, 64, 129])
     });
     oom_exact("qpp (offsets)", (16 + 1) * 4, || interleave::qpp(16, 3, 4));
+    let mut ldpc_kept = Vec::with_capacity(96);
+    for blk in 0..4u32 {
+        let base = blk * 32;
+        ldpc_kept.extend(base..base + 24);
+    }
+    oom_exact("keep (runs)", 4 * 8, || Schedule::keep(128, &ldpc_kept));
 
     // Confirm normal heap allocation is cleanly restored after all OOM gates.
     disarm();

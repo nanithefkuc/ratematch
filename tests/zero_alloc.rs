@@ -92,6 +92,19 @@ fn steady_state_paths_are_allocation_free() {
     let harq_r1 = Schedule::circular(6, 0, 4, &[2]).unwrap();
     let harq_r2 = Schedule::circular(6, 4, 5, &[2]).unwrap();
 
+    // Run-compressed schedules covering bijective, ascending injective,
+    // non-ascending wrapping injective, and non-injective repeated branches.
+    let run_bij = interleave::subblocks(64, &[2, 0, 3, 1]).unwrap();
+    let ldpc_kept: Vec<u32> = (0..4u32)
+        .flat_map(|blk| {
+            let base = blk * 16;
+            base..base + 12
+        })
+        .collect();
+    let run_asc_inj = Schedule::keep(64, &ldpc_kept).unwrap();
+    let run_wrap_inj = Schedule::circular(64, 48, 48, &[0, 1, 2, 3]).unwrap();
+    let run_rep = Schedule::circular(64, 8, 160, &[0, 1, 2, 3]).unwrap();
+
     let sh_empty0 = Shortening::new(0, &[]).unwrap();
     let sh_empty4 = Shortening::new(4, &[]).unwrap();
     let sh_keep = Shortening::new(6, &[2]).unwrap();
@@ -102,6 +115,7 @@ fn steady_state_paths_are_allocation_free() {
 
     gather_and_scatter_never_allocate(&repeated, &keep, &qpp, &perm_cols, &empty);
     fold_and_accumulate_never_allocate(&repeated, &keep, &qpp, &empty);
+    run_compressed_transfers_never_allocate(&run_bij, &run_asc_inj, &run_wrap_inj, &run_rep);
     harq_multi_round_accumulation_never_allocates(&harq_r1, &harq_r2);
     queries_never_allocate(&repeated, &keep, &qpp, &empty);
     shortening_and_binding_never_allocate(
@@ -479,4 +493,69 @@ fn the_counter_observes_a_real_allocation() {
         counted > 0,
         "a growing Vec<u8> must allocate; the counter is not working"
     );
+}
+
+fn run_compressed_transfers_never_allocate(
+    run_bij: &Schedule,
+    run_asc_inj: &Schedule,
+    run_wrap_inj: &Schedule,
+    run_rep: &Schedule,
+) {
+    let src64 = [7i32; 64];
+    let mut tx64 = [0i32; 64];
+    let mut rec64 = [0i32; 64];
+
+    let mut tx48 = [0i32; 48];
+    let mut rec_asc = [0i32; 64];
+    let mut rec_wrap = [0i32; 64];
+
+    let row_src64 = [3i32; 128];
+    let mut row_tx64 = [0i32; 128];
+    let mut row_rec64 = [0i32; 128];
+    let mut row_tx48 = [0i32; 96];
+    let mut row_rec_asc = [0i32; 128];
+    let mut row_rec_wrap = [0i32; 128];
+
+    let rx160 = [2i32; 160];
+    let mut folded = [0i32; 64];
+    let mut acc = [1i32; 64];
+    let row_rx160 = [5i32; 320];
+    let mut row_acc = [0i32; 128];
+
+    let before = alloc_count();
+    run_bij.gather_into(&src64, &mut tx64);
+    run_bij.scatter_into(&tx64, -1, &mut rec64);
+    run_bij.gather_rows_into(&row_src64, 2, &mut row_tx64);
+    run_bij.scatter_rows_into(&row_tx64, 2, &[9, 9], &mut row_rec64);
+
+    run_asc_inj.gather_into(&src64, &mut tx48);
+    run_asc_inj.scatter_into(&tx48, -1, &mut rec_asc);
+    run_asc_inj.gather_rows_into(&row_src64, 2, &mut row_tx48);
+    run_asc_inj.scatter_rows_into(&row_tx48, 2, &[9, 9], &mut row_rec_asc);
+
+    run_wrap_inj.gather_into(&src64, &mut tx48);
+    run_wrap_inj.scatter_into(&tx48, -1, &mut rec_wrap);
+    run_wrap_inj.gather_rows_into(&row_src64, 2, &mut row_tx48);
+    run_wrap_inj.scatter_rows_into(&row_tx48, 2, &[9, 9], &mut row_rec_wrap);
+
+    run_rep.fold_into(&rx160, &mut folded, |_| 0, |slot, &v| *slot += v);
+    run_rep.accumulate_assign(&rx160, &mut acc, |slot, &v| *slot += v);
+    run_rep.accumulate_rows_assign(&row_rx160, 2, &mut row_acc, |dst, src| {
+        dst[0] += src[0];
+        dst[1] += src[1];
+    });
+
+    black_box((
+        &rec64,
+        &row_rec64,
+        &rec_asc,
+        &row_rec_asc,
+        &rec_wrap,
+        &row_rec_wrap,
+        &folded,
+        &acc,
+        &row_acc,
+    ));
+    let counted = alloc_count() - before;
+    assert_eq!(counted, 0, "run-compressed paths allocated {counted} times");
 }

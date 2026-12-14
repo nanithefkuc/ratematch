@@ -1,4 +1,5 @@
 use super::Schedule;
+use super::map::Run;
 
 #[track_caller]
 fn assert_row_slice_len(
@@ -18,6 +19,84 @@ fn assert_row_slice_len(
     );
 }
 
+const MEDIUM_COPY_CHUNK_BYTES: usize = 2048;
+const MEDIUM_COPY_SPLIT_MAX_BYTES: usize = 8192;
+
+#[inline(never)]
+fn copy_chunked<T: Copy>(dst: &mut [T], src: &[T], chunk_elems: usize) {
+    for (d, s) in dst.chunks_mut(chunk_elems).zip(src.chunks(chunk_elems)) {
+        d.copy_from_slice(s);
+    }
+}
+
+#[inline]
+fn copy_run<T: Copy>(dst: &mut [T], src: &[T]) {
+    let elem_size = core::mem::size_of::<T>();
+    if elem_size > 0 && elem_size <= MEDIUM_COPY_CHUNK_BYTES {
+        let chunk_elems = MEDIUM_COPY_CHUNK_BYTES / elem_size;
+        let max_split_elems = MEDIUM_COPY_SPLIT_MAX_BYTES / elem_size;
+        if dst.len() > chunk_elems && dst.len() <= max_split_elems {
+            copy_chunked(dst, src, chunk_elems);
+            return;
+        }
+    }
+    dst.copy_from_slice(src);
+}
+
+#[inline(never)]
+fn gather_runs<T: Copy>(runs: &[Run], source: &[T], mut out_rest: &mut [T]) {
+    for run in runs {
+        let code_start = run.code_start as usize;
+        let len = run.len as usize;
+        let (dst, rest) = out_rest.split_at_mut(len);
+        copy_run(dst, &source[code_start..code_start + len]);
+        out_rest = rest;
+    }
+    debug_assert!(out_rest.is_empty());
+}
+
+#[inline]
+fn fill_rows<T: Copy>(dst: &mut [T], stride: usize, fill: &[T]) {
+    debug_assert!(!dst.is_empty());
+    if stride == 1 {
+        dst.fill(fill[0]);
+        return;
+    }
+    let total = dst.len();
+    dst[..stride].copy_from_slice(fill);
+    let mut filled = stride;
+    while filled < total {
+        let count = (total - filled).min(filled);
+        let (head, tail) = dst.split_at_mut(filled);
+        tail[..count].copy_from_slice(&head[..count]);
+        filled += count;
+    }
+}
+
+#[inline]
+fn scatter_runs<T: Copy>(runs: &[Run], mut src_rest: &[T], out: &mut [T]) {
+    for run in runs {
+        let code_start = run.code_start as usize;
+        let len = run.len as usize;
+        let (src, rest) = src_rest.split_at(len);
+        copy_run(&mut out[code_start..code_start + len], src);
+        src_rest = rest;
+    }
+    debug_assert!(src_rest.is_empty());
+}
+
+#[inline]
+fn scatter_row_runs<T: Copy>(runs: &[Run], stride: usize, mut src_rest: &[T], out: &mut [T]) {
+    for run in runs {
+        let code_off = run.code_start as usize * stride;
+        let elem_len = run.len as usize * stride;
+        let (src, rest) = src_rest.split_at(elem_len);
+        copy_run(&mut out[code_off..code_off + elem_len], src);
+        src_rest = rest;
+    }
+    debug_assert!(src_rest.is_empty());
+}
+
 impl Schedule {
     /// Gathers scalar elements from `source` (`len == code_len()`) into `out`
     /// (`len == tx_len()`) according to `self.tx_to_code()`.
@@ -29,6 +108,7 @@ impl Schedule {
     ///
     /// Panics if `source.len() != self.code_len()` or
     /// `out.len() != self.tx_len()`.
+    #[inline]
     #[track_caller]
     pub fn gather_into<T: Copy>(&self, source: &[T], out: &mut [T]) {
         let n = self.code_len();
@@ -45,8 +125,21 @@ impl Schedule {
             "Schedule::gather_into: out length {} does not match tx_len {m}",
             out.len()
         );
-        for (dst, &code_idx) in out.iter_mut().zip(self.tx_to_code()) {
-            *dst = source[code_idx as usize];
+        let runs = self.runs();
+        if !runs.is_empty() {
+            gather_runs(runs, source, out);
+        } else {
+            let (out_chunks, out_rem) = out.as_chunks_mut::<4>();
+            let (idx_chunks, idx_rem) = self.tx_to_code().as_chunks::<4>();
+            for (dst, idx) in out_chunks.iter_mut().zip(idx_chunks) {
+                dst[0] = source[idx[0] as usize];
+                dst[1] = source[idx[1] as usize];
+                dst[2] = source[idx[2] as usize];
+                dst[3] = source[idx[3] as usize];
+            }
+            for (dst, &code_idx) in out_rem.iter_mut().zip(idx_rem) {
+                *dst = source[code_idx as usize];
+            }
         }
     }
 
@@ -83,9 +176,22 @@ impl Schedule {
             stride,
             out.len(),
         );
-        for (dst_row, &code_idx) in out.chunks_exact_mut(stride).zip(self.tx_to_code()) {
-            let src_start = code_idx as usize * stride;
-            dst_row.copy_from_slice(&source[src_start..src_start + stride]);
+        let runs = self.runs();
+        if !runs.is_empty() {
+            let mut out_rest = out;
+            for run in runs {
+                let code_off = run.code_start as usize * stride;
+                let elem_len = run.len as usize * stride;
+                let (dst, rest) = out_rest.split_at_mut(elem_len);
+                copy_run(dst, &source[code_off..code_off + elem_len]);
+                out_rest = rest;
+            }
+            debug_assert!(out_rest.is_empty());
+        } else {
+            for (dst_row, &code_idx) in out.chunks_exact_mut(stride).zip(self.tx_to_code()) {
+                let src_start = code_idx as usize * stride;
+                dst_row.copy_from_slice(&source[src_start..src_start + stride]);
+            }
         }
     }
 
@@ -100,6 +206,7 @@ impl Schedule {
     ///
     /// Panics if `!self.is_injective()`, `source.len() != self.tx_len()`, or
     /// `out.len() != self.code_len()`.
+    #[inline]
     #[track_caller]
     pub fn scatter_into<T: Copy>(&self, source: &[T], fill: T, out: &mut [T]) {
         assert!(
@@ -121,18 +228,52 @@ impl Schedule {
             "Schedule::scatter_into: out length {} does not match code_len {n}",
             out.len()
         );
-        if self.is_bijective() {
-            for (&src, &code_idx) in source.iter().zip(self.tx_to_code()) {
-                out[code_idx as usize] = src;
+        let runs = self.runs();
+        if !runs.is_empty() {
+            if self.is_bijective() {
+                scatter_runs(runs, source, out);
+            } else if self.runs_ascending() {
+                let mut out_pos = 0usize;
+                let mut out_rest = out;
+                let mut src_rest = source;
+                for run in runs {
+                    let code_start = run.code_start as usize;
+                    let len = run.len as usize;
+                    let gap = code_start - out_pos;
+                    if gap > 0 {
+                        let (gap_slice, after_gap) = out_rest.split_at_mut(gap);
+                        gap_slice.fill(fill);
+                        out_rest = after_gap;
+                    }
+                    let (dst_run, after_run) = out_rest.split_at_mut(len);
+                    let (src_run, next_src) = src_rest.split_at(len);
+                    copy_run(dst_run, src_run);
+                    out_rest = after_run;
+                    src_rest = next_src;
+                    out_pos = code_start + len;
+                }
+                if !out_rest.is_empty() {
+                    out_rest.fill(fill);
+                }
+                debug_assert!(src_rest.is_empty());
+            } else {
+                out.fill(fill);
+                scatter_runs(runs, source, out);
             }
         } else {
-            for (i, dst) in out.iter_mut().enumerate() {
-                if let &[j] = self.fibre(i) {
-                    *dst = source[j as usize];
-                } else {
-                    debug_assert!(self.fibre(i).is_empty());
-                    *dst = fill;
-                }
+            if !self.is_bijective() {
+                out.fill(fill);
+            }
+            let (src_chunks, src_rem) = source.as_chunks::<4>();
+            let (idx_chunks, idx_rem) = self.tx_to_code().as_chunks::<4>();
+            for (src, idx) in src_chunks.iter().zip(idx_chunks) {
+                out[idx[0] as usize] = src[0];
+                out[idx[1] as usize] = src[1];
+                out[idx[2] as usize] = src[2];
+                out[idx[3] as usize] = src[3];
+            }
+            for (&src, &code_idx) in src_rem.iter().zip(idx_rem) {
+                out[code_idx as usize] = src;
             }
         }
     }
@@ -190,19 +331,71 @@ impl Schedule {
             "Schedule::scatter_rows_into: fill length {} does not match stride {stride}",
             fill.len()
         );
-        if self.is_bijective() {
+        let runs = self.runs();
+        if !runs.is_empty() {
+            if self.is_bijective() {
+                scatter_row_runs(runs, stride, source, out);
+            } else if self.runs_ascending() {
+                let mut out_pos = 0usize;
+                let mut out_rest = out;
+                let mut src_rest = source;
+                for run in runs {
+                    let code_start = run.code_start as usize;
+                    let len = run.len as usize;
+                    let gap_elems = (code_start - out_pos) * stride;
+                    if gap_elems > 0 {
+                        let (gap_slice, after_gap) = out_rest.split_at_mut(gap_elems);
+                        fill_rows(gap_slice, stride, fill);
+                        out_rest = after_gap;
+                    }
+                    let elem_len = len * stride;
+                    let (dst_run, after_run) = out_rest.split_at_mut(elem_len);
+                    let (src_run, next_src) = src_rest.split_at(elem_len);
+                    copy_run(dst_run, src_run);
+                    out_rest = after_run;
+                    src_rest = next_src;
+                    out_pos = code_start + len;
+                }
+                if !out_rest.is_empty() {
+                    fill_rows(out_rest, stride, fill);
+                }
+                debug_assert!(src_rest.is_empty());
+            } else {
+                fill_rows(out, stride, fill);
+                scatter_row_runs(runs, stride, source, out);
+            }
+        } else {
+            if !self.is_bijective() {
+                fill_rows(out, stride, fill);
+            }
             for (src_row, &code_idx) in source.chunks_exact(stride).zip(self.tx_to_code()) {
                 let dst_start = code_idx as usize * stride;
                 out[dst_start..dst_start + stride].copy_from_slice(src_row);
             }
-        } else {
-            for (i, dst) in out.chunks_exact_mut(stride).enumerate() {
-                if let &[j] = self.fibre(i) {
-                    dst.copy_from_slice(&source[j as usize * stride..][..stride]);
-                } else {
-                    debug_assert!(self.fibre(i).is_empty());
-                    dst.copy_from_slice(fill);
+        }
+    }
+
+    #[inline]
+    fn accumulate_impl<T, A, U>(&self, source: &[T], acc: &mut [A], mut update: U)
+    where
+        U: FnMut(&mut A, &T),
+    {
+        let runs = self.runs();
+        if !runs.is_empty() {
+            let mut src_rest = source;
+            for run in runs {
+                let code_start = run.code_start as usize;
+                let len = run.len as usize;
+                let (src_chunk, rest) = src_rest.split_at(len);
+                for (slot, item) in acc[code_start..code_start + len].iter_mut().zip(src_chunk) {
+                    update(slot, item);
                 }
+                src_rest = rest;
+            }
+            debug_assert!(src_rest.is_empty());
+        } else {
+            for (&code_idx, item) in self.tx_to_code().iter().zip(source) {
+                update(&mut acc[code_idx as usize], item);
             }
         }
     }
@@ -219,8 +412,9 @@ impl Schedule {
     ///
     /// Panics if `source.len() != self.tx_len()` or
     /// `out.len() != self.code_len()`.
+    #[inline]
     #[track_caller]
-    pub fn fold_into<T, A, I, U>(&self, source: &[T], out: &mut [A], mut init: I, mut update: U)
+    pub fn fold_into<T, A, I, U>(&self, source: &[T], out: &mut [A], mut init: I, update: U)
     where
         I: FnMut(usize) -> A,
         U: FnMut(&mut A, &T),
@@ -242,9 +436,7 @@ impl Schedule {
         for (i, slot) in out.iter_mut().enumerate() {
             *slot = init(i);
         }
-        for (&code_idx, item) in self.tx_to_code().iter().zip(source) {
-            update(&mut out[code_idx as usize], item);
-        }
+        self.accumulate_impl(source, out, update);
     }
 
     /// Accumulates transmitted observations `source[j]` into an existing
@@ -259,8 +451,9 @@ impl Schedule {
     ///
     /// Panics if `source.len() != self.tx_len()` or
     /// `acc.len() != self.code_len()`.
+    #[inline]
     #[track_caller]
-    pub fn accumulate_assign<T, A, U>(&self, source: &[T], acc: &mut [A], mut update: U)
+    pub fn accumulate_assign<T, A, U>(&self, source: &[T], acc: &mut [A], update: U)
     where
         U: FnMut(&mut A, &T),
     {
@@ -278,9 +471,7 @@ impl Schedule {
             "Schedule::accumulate_assign: acc length {} does not match code_len {n}",
             acc.len()
         );
-        for (&code_idx, item) in self.tx_to_code().iter().zip(source) {
-            update(&mut acc[code_idx as usize], item);
-        }
+        self.accumulate_impl(source, acc, update);
     }
 
     /// Accumulates fixed-stride transmitted rows from `source` (`tx_len()` rows
@@ -326,9 +517,27 @@ impl Schedule {
             stride,
             acc.len(),
         );
-        for (&code_idx, src_row) in self.tx_to_code().iter().zip(source.chunks_exact(stride)) {
-            let off = code_idx as usize * stride;
-            update(&mut acc[off..off + stride], src_row);
+        let runs = self.runs();
+        if !runs.is_empty() {
+            let mut src_rest = source;
+            for run in runs {
+                let code_off = run.code_start as usize * stride;
+                let elem_len = run.len as usize * stride;
+                let (src_chunk, rest) = src_rest.split_at(elem_len);
+                for (dst_row, src_row) in acc[code_off..code_off + elem_len]
+                    .chunks_exact_mut(stride)
+                    .zip(src_chunk.chunks_exact(stride))
+                {
+                    update(dst_row, src_row);
+                }
+                src_rest = rest;
+            }
+            debug_assert!(src_rest.is_empty());
+        } else {
+            for (&code_idx, src_row) in self.tx_to_code().iter().zip(source.chunks_exact(stride)) {
+                let off = code_idx as usize * stride;
+                update(&mut acc[off..off + stride], src_row);
+            }
         }
     }
 }
