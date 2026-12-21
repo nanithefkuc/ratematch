@@ -5,7 +5,7 @@
 - Host order: `Golden Cove / Willow Cove`. Each cell reports independent per-host medians across three runs (`pub-1`..`pub-3`), not paired ratios.
 - Direction: higher `Melem/s` is better; lower `ns/op` and `µs/op` are better.
 - Element accounting: `Melem/s` (`10^6` elements/s) divides the block length (`n`), transmitted length (`tx_len`), or `code_len * stride` by the median wall-clock duration.
-- Precision: three significant figures. Competitor tables report the median of three independent Criterion baseline medians (`pub-1`..`pub-3`); the `benches/schedules.rs` paired table reports same-session interleaved ABBAAB 3-round medians (`base` = `0.1.0`, `cand` = unreleased `#6`).
+- Precision: three significant figures. Competitor tables report the median of three independent Criterion baseline medians (`pub-1`..`pub-3`); the `benches/schedules.rs` paired table reports same-session interleaved ABBAAB 3-round medians (`base` = `0.1.0`, `cand` = `0.1.1` / `#6`).
 
 ## Hosts & Provenance
 
@@ -16,7 +16,7 @@
 
 | Setting | Value |
 | --- | --- |
-| Crate | `ratematch` `0.1.0` (zero runtime dependencies; `default = []`) |
+| Crate | `ratematch` `0.1.1` (zero runtime dependencies; `default = []`) |
 | Harness | Public-API suite `benches/schedules.rs` and standalone unpublished package `benches/compare/`, Criterion `0.8.2` |
 | Build profile | `bench` (`lto = "thin"`, `codegen-units = 1`; AFF3CT C++17 built with `-O3`) |
 | Execution | Single-threaded (`RAYON_NUM_THREADS=1`), exclusive host benchmark lock, isolated core pin, ASLR disabled (`setarch -R`) |
@@ -198,6 +198,6 @@ Under `setarch -R` across independent process invocations (`pub-1`..`pub-3`), th
 ## Caveats & Measurement Details
 
 - Competitor comparison tables reflect `ratematch` `0.1.0` (not re-run for `#6`) and report the median of three independent Criterion baseline medians (`pub-1`, `pub-2`, `pub-3`), each measured in single-threaded mode on an isolated CPU core under the exclusive host benchmark lock with ASLR disabled (`setarch -R`).
-- `benches/schedules.rs` paired `#6` tables report same-session interleaved ABBAAB 3-round medians (`0.1.0` base vs unreleased `#6` candidate) measured on isolated cores under the exclusive host benchmark lock with `RAYON_NUM_THREADS=1` and `setarch -R`.
+- `benches/schedules.rs` paired `#6` tables report same-session interleaved ABBAAB 3-round medians (`0.1.0` base vs `0.1.1` / `#6` candidate) measured on isolated cores under the exclusive host benchmark lock with `RAYON_NUM_THREADS=1` and `setarch -R`.
 - `benches/compare/` verifies bit-exact equivalence (`verify_all()`) across all compared libraries before running Criterion measurement loops.
 - `ratematch` `Schedule::construct` benchmarks build both the forward index map and the inverse fibre vector (`fibre_positions`), plus `fibre_offsets` on non-bijective schedules and canonical run metadata when compressed (`#6` omits trivial unit-fibre `fibre_offsets` on bijections and skips redundant run-table scans on bijective constructors whose run descriptors are proven unprofitable or derived directly from `block_order`). `comnum_fec` constructs only the forward permutation vector, and `aff3ct::tools::Interleaver_core_LTE` constructs forward + inverse LUTs in `uint32_t`.
