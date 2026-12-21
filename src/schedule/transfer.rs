@@ -97,6 +97,90 @@ fn scatter_row_runs<T: Copy>(runs: &[Run], stride: usize, mut src_rest: &[T], ou
     debug_assert!(src_rest.is_empty());
 }
 
+#[inline]
+fn gather_indexed_scalar<T: Copy>(indices: &[u32], source: &[T], out: &mut [T]) {
+    let (out_chunks, out_rem) = out.as_chunks_mut::<4>();
+    let (idx_chunks, idx_rem) = indices.as_chunks::<4>();
+    for (dst, idx) in out_chunks.iter_mut().zip(idx_chunks) {
+        dst[0] = source[idx[0] as usize];
+        dst[1] = source[idx[1] as usize];
+        dst[2] = source[idx[2] as usize];
+        dst[3] = source[idx[3] as usize];
+    }
+    for (dst, &idx) in out_rem.iter_mut().zip(idx_rem) {
+        *dst = source[idx as usize];
+    }
+}
+
+#[inline]
+fn scatter_indexed_scalar<T: Copy>(indices: &[u32], source: &[T], out: &mut [T]) {
+    let (src_chunks, src_rem) = source.as_chunks::<4>();
+    let (idx_chunks, idx_rem) = indices.as_chunks::<4>();
+    for (src, idx) in src_chunks.iter().zip(idx_chunks) {
+        out[idx[0] as usize] = src[0];
+        out[idx[1] as usize] = src[1];
+        out[idx[2] as usize] = src[2];
+        out[idx[3] as usize] = src[3];
+    }
+    for (&src, &idx) in src_rem.iter().zip(idx_rem) {
+        out[idx as usize] = src;
+    }
+}
+
+#[inline]
+fn gather_rows_const<T: Copy, const STRIDE: usize>(indices: &[u32], source: &[T], out: &mut [T]) {
+    let (src_rows, _) = source.as_chunks::<STRIDE>();
+    let (out_rows, _) = out.as_chunks_mut::<STRIDE>();
+    for (dst_row, &idx) in out_rows.iter_mut().zip(indices) {
+        dst_row.copy_from_slice(&src_rows[idx as usize]);
+    }
+}
+
+#[inline]
+fn scatter_rows_const<T: Copy, const STRIDE: usize>(indices: &[u32], source: &[T], out: &mut [T]) {
+    let (src_rows, _) = source.as_chunks::<STRIDE>();
+    let (out_rows, _) = out.as_chunks_mut::<STRIDE>();
+    for (src_row, &idx) in src_rows.iter().zip(indices) {
+        out_rows[idx as usize].copy_from_slice(src_row);
+    }
+}
+
+fn gather_rows_indexed<T: Copy>(indices: &[u32], source: &[T], stride: usize, out: &mut [T]) {
+    match stride {
+        1 => gather_indexed_scalar(indices, source, out),
+        2 => gather_rows_const::<T, 2>(indices, source, out),
+        4 => gather_rows_const::<T, 4>(indices, source, out),
+        8 => gather_rows_const::<T, 8>(indices, source, out),
+        16 => gather_rows_const::<T, 16>(indices, source, out),
+        32 => gather_rows_const::<T, 32>(indices, source, out),
+        64 => gather_rows_const::<T, 64>(indices, source, out),
+        _ => {
+            for (dst_row, &idx) in out.chunks_exact_mut(stride).zip(indices) {
+                let src_start = idx as usize * stride;
+                dst_row.copy_from_slice(&source[src_start..src_start + stride]);
+            }
+        }
+    }
+}
+
+fn scatter_rows_indexed<T: Copy>(indices: &[u32], source: &[T], stride: usize, out: &mut [T]) {
+    match stride {
+        1 => scatter_indexed_scalar(indices, source, out),
+        2 => scatter_rows_const::<T, 2>(indices, source, out),
+        4 => scatter_rows_const::<T, 4>(indices, source, out),
+        8 => scatter_rows_const::<T, 8>(indices, source, out),
+        16 => scatter_rows_const::<T, 16>(indices, source, out),
+        32 => scatter_rows_const::<T, 32>(indices, source, out),
+        64 => scatter_rows_const::<T, 64>(indices, source, out),
+        _ => {
+            for (src_row, &idx) in source.chunks_exact(stride).zip(indices) {
+                let dst_start = idx as usize * stride;
+                out[dst_start..dst_start + stride].copy_from_slice(src_row);
+            }
+        }
+    }
+}
+
 impl Schedule {
     /// Gathers scalar elements from `source` (`len == code_len()`) into `out`
     /// (`len == tx_len()`) according to `self.tx_to_code()`.
@@ -129,17 +213,7 @@ impl Schedule {
         if !runs.is_empty() {
             gather_runs(runs, source, out);
         } else {
-            let (out_chunks, out_rem) = out.as_chunks_mut::<4>();
-            let (idx_chunks, idx_rem) = self.tx_to_code().as_chunks::<4>();
-            for (dst, idx) in out_chunks.iter_mut().zip(idx_chunks) {
-                dst[0] = source[idx[0] as usize];
-                dst[1] = source[idx[1] as usize];
-                dst[2] = source[idx[2] as usize];
-                dst[3] = source[idx[3] as usize];
-            }
-            for (dst, &code_idx) in out_rem.iter_mut().zip(idx_rem) {
-                *dst = source[code_idx as usize];
-            }
+            gather_indexed_scalar(self.tx_to_code(), source, out);
         }
     }
 
@@ -188,10 +262,7 @@ impl Schedule {
             }
             debug_assert!(out_rest.is_empty());
         } else {
-            for (dst_row, &code_idx) in out.chunks_exact_mut(stride).zip(self.tx_to_code()) {
-                let src_start = code_idx as usize * stride;
-                dst_row.copy_from_slice(&source[src_start..src_start + stride]);
-            }
+            gather_rows_indexed(self.tx_to_code(), source, stride, out);
         }
     }
 
@@ -260,21 +331,11 @@ impl Schedule {
                 out.fill(fill);
                 scatter_runs(runs, source, out);
             }
+        } else if self.is_bijective() {
+            gather_indexed_scalar(self.fibre_positions(), source, out);
         } else {
-            if !self.is_bijective() {
-                out.fill(fill);
-            }
-            let (src_chunks, src_rem) = source.as_chunks::<4>();
-            let (idx_chunks, idx_rem) = self.tx_to_code().as_chunks::<4>();
-            for (src, idx) in src_chunks.iter().zip(idx_chunks) {
-                out[idx[0] as usize] = src[0];
-                out[idx[1] as usize] = src[1];
-                out[idx[2] as usize] = src[2];
-                out[idx[3] as usize] = src[3];
-            }
-            for (&src, &code_idx) in src_rem.iter().zip(idx_rem) {
-                out[code_idx as usize] = src;
-            }
+            out.fill(fill);
+            scatter_indexed_scalar(self.tx_to_code(), source, out);
         }
     }
 
@@ -364,14 +425,11 @@ impl Schedule {
                 fill_rows(out, stride, fill);
                 scatter_row_runs(runs, stride, source, out);
             }
+        } else if self.is_bijective() {
+            gather_rows_indexed(self.fibre_positions(), source, stride, out);
         } else {
-            if !self.is_bijective() {
-                fill_rows(out, stride, fill);
-            }
-            for (src_row, &code_idx) in source.chunks_exact(stride).zip(self.tx_to_code()) {
-                let dst_start = code_idx as usize * stride;
-                out[dst_start..dst_start + stride].copy_from_slice(src_row);
-            }
+            fill_rows(out, stride, fill);
+            scatter_rows_indexed(self.tx_to_code(), source, stride, out);
         }
     }
 
@@ -644,5 +702,59 @@ mod tests {
         let empty = [0i32; 0];
         let mut acc = [0i32; 0];
         s.accumulate_rows_assign(&empty, 0, &mut acc, |_, _| {});
+    }
+
+    #[test]
+    fn const_stride_and_bijective_sequential_scatter_match_reference() {
+        let perm = Schedule::permutation(&[4, 1, 6, 0, 5, 2, 3]).unwrap();
+        let inj = Schedule::keep(7, &[5, 2, 6, 0, 3]).unwrap();
+        for &stride in &[1usize, 2, 3, 4, 8, 16, 32, 64] {
+            let src: alloc::vec::Vec<i32> = (0..7 * stride)
+                .map(|i| i32::try_from(i * 3 + 1).unwrap())
+                .collect();
+            let fill: alloc::vec::Vec<i32> = (0..stride)
+                .map(|k| -100 - i32::try_from(k).unwrap())
+                .collect();
+
+            let mut bij_tx: alloc::vec::Vec<i32> = core::iter::repeat_n(0, 7 * stride).collect();
+            perm.gather_rows_into(&src, stride, &mut bij_tx);
+            for (j, &c) in perm.tx_to_code().iter().enumerate() {
+                let c = c as usize;
+                assert_eq!(
+                    &bij_tx[j * stride..(j + 1) * stride],
+                    &src[c * stride..(c + 1) * stride]
+                );
+            }
+            let mut bij_rec: alloc::vec::Vec<i32> = core::iter::repeat_n(-1, 7 * stride).collect();
+            perm.scatter_rows_into(&bij_tx, stride, &fill, &mut bij_rec);
+            assert_eq!(bij_rec, src);
+
+            let mut inj_tx: alloc::vec::Vec<i32> = core::iter::repeat_n(0, 5 * stride).collect();
+            inj.gather_rows_into(&src, stride, &mut inj_tx);
+            let mut inj_rec: alloc::vec::Vec<i32> = core::iter::repeat_n(999, 7 * stride).collect();
+            inj.scatter_rows_into(&inj_tx, stride, &fill, &mut inj_rec);
+            for i in 0..7 {
+                let expected = if inj.multiplicity(i) == 1 {
+                    &src[i * stride..(i + 1) * stride]
+                } else {
+                    fill.as_slice()
+                };
+                assert_eq!(&inj_rec[i * stride..(i + 1) * stride], expected);
+            }
+        }
+
+        // Scalar scatter covers 4-element chunks and remainder for both bijective and injective.
+        let s_src = [10, 20, 30, 40, 50, 60, 70];
+        let mut s_tx = [0; 7];
+        perm.gather_into(&s_src, &mut s_tx);
+        let mut s_rec = [-1; 7];
+        perm.scatter_into(&s_tx, -9, &mut s_rec);
+        assert_eq!(s_rec, s_src);
+
+        let mut i_tx = [0; 5];
+        inj.gather_into(&s_src, &mut i_tx);
+        let mut i_rec = [0; 7];
+        inj.scatter_into(&i_tx, -9, &mut i_rec);
+        assert_eq!(i_rec, [10, -9, 30, 40, -9, 60, 70]);
     }
 }
