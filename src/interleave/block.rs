@@ -134,7 +134,7 @@ pub fn rectangular(
 
     let q = len / columns;
     let s = len % columns;
-    if padding == Padding::Leading && s != 0 && q == 0 {
+    if columns == 1 || (q == 0 && (padding == Padding::Trailing || s != 0)) || (q == 1 && s == 0) {
         return Schedule::identity(len);
     }
 
@@ -144,7 +144,11 @@ pub fn rectangular(
         columns
     };
     let (tx, inv) = collect_columns(len, columns, padding, 0..effective_cols)?;
-    Schedule::from_validated_bijection(tx, inv)
+    if q >= 2 {
+        Schedule::from_validated_bijection(tx, inv)
+    } else {
+        Schedule::from_validated_bijection_with_run_scan(tx, inv)
+    }
 }
 
 /// Constructs a rectangular interleaver of length `len` whose columns are
@@ -175,13 +179,16 @@ pub fn permuted_columns(
         return Schedule::identity(0);
     }
 
-    let (tx, inv) = collect_columns(
-        len,
-        column_order.len(),
-        padding,
-        column_order.iter().map(|&c| c as usize),
-    )?;
-    Schedule::from_validated_bijection(tx, inv)
+    let cols = column_order.len();
+    if cols == 1 {
+        return Schedule::identity(len);
+    }
+    let (tx, inv) = collect_columns(len, cols, padding, column_order.iter().map(|&c| c as usize))?;
+    if len / cols >= 2 {
+        Schedule::from_validated_bijection(tx, inv)
+    } else {
+        Schedule::from_validated_bijection_with_run_scan(tx, inv)
+    }
 }
 
 /// Constructs a contiguous sub-block permutation interleaver partitioning `len`
@@ -215,7 +222,7 @@ pub fn subblocks(len: usize, block_order: &[u32]) -> Result<Schedule, RateMatchE
     }
 
     let (tx, inv) = build_subblocks(len, block_order)?;
-    Schedule::from_validated_bijection(tx, inv)
+    Schedule::from_validated_subblocks(tx, inv, block_order)
 }
 
 #[cfg(test)]
@@ -297,6 +304,17 @@ mod tests {
         );
         assert_eq!(rectangular(1, 3, Padding::Leading), Schedule::identity(1));
         assert_eq!(rectangular(1, 3, Padding::Trailing), Schedule::identity(1));
+
+        // q == 1, s == 0 is identity; q == 1, s != 0 matches from_indices canonically (including runs).
+        assert_eq!(
+            rectangular(16, 16, Padding::Trailing),
+            Schedule::identity(16)
+        );
+        let rect_run = rectangular(33, 32, Padding::Trailing).unwrap();
+        assert_eq!(
+            rect_run,
+            Schedule::from_indices(33, rect_run.tx_to_code()).unwrap()
+        );
     }
 
     #[test]
@@ -357,6 +375,15 @@ mod tests {
         let s_s0_tr = permuted_columns(6, &[2, 0, 1], Padding::Trailing).unwrap();
         assert_bijective_schedule(&s_s0_ld, &[2, 5, 0, 3, 1, 4]);
         assert_eq!(s_s0_ld, s_s0_tr);
+        assert_eq!(
+            permuted_columns(12, &[0], Padding::Leading),
+            Schedule::identity(12)
+        );
+        let asc_16: Vec<u32> = (0..16).collect();
+        assert_eq!(
+            permuted_columns(16, &asc_16, Padding::Trailing),
+            Schedule::identity(16)
+        );
     }
 
     #[test]

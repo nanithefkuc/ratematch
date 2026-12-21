@@ -5,7 +5,7 @@
 - Host order: `Golden Cove / Willow Cove`. Each cell reports independent per-host medians across three runs (`pub-1`..`pub-3`), not paired ratios.
 - Direction: higher `Melem/s` is better; lower `ns/op` and `µs/op` are better.
 - Element accounting: `Melem/s` (`10^6` elements/s) divides the block length (`n`), transmitted length (`tx_len`), or `code_len * stride` by the median wall-clock duration.
-- Precision: three significant figures, aggregated as the median of three independent Criterion baseline medians.
+- Precision: three significant figures. Competitor tables report the median of three independent Criterion baseline medians (`pub-1`..`pub-3`); the `benches/schedules.rs` paired table reports same-session interleaved ABBAAB 3-round medians (`base` = `0.1.0`, `cand` = `0.1.1` / `#6`).
 
 ## Hosts & Provenance
 
@@ -16,11 +16,11 @@
 
 | Setting | Value |
 | --- | --- |
-| Crate | `ratematch` `0.1.0` (zero runtime dependencies; `default = []`) |
+| Crate | `ratematch` `0.1.1` (zero runtime dependencies; `default = []`) |
 | Harness | Public-API suite `benches/schedules.rs` and standalone unpublished package `benches/compare/`, Criterion `0.8.2` |
 | Build profile | `bench` (`lto = "thin"`, `codegen-units = 1`; AFF3CT C++17 built with `-O3`) |
 | Execution | Single-threaded (`RAYON_NUM_THREADS=1`), exclusive host benchmark lock, isolated core pin, ASLR disabled (`setarch -R`) |
-| Sampling | `benches/compare`: 20 samples/case/run, 500 ms warm-up, 1500 ms measurement window; `benches/schedules.rs`: 500 ms warm-up, 1500 ms measurement window; 3 runs (`pub-1`..`pub-3`) |
+| Sampling | `benches/compare`: 20 samples/case/run, 500 ms warm-up, 1500 ms measurement window, 3 runs (`pub-1`..`pub-3`); `benches/schedules.rs` paired `#6` run: 20 samples/case/round, 200 ms warm-up, 500 ms measurement window, 3 interleaved rounds/arm (ABBAAB) |
 | Correctness gate | `verify_all()` confirms bit-exact LUT, scalar gather/scatter, LDPC puncture/depuncture, circular select/fold, and row-gather equivalence before timing |
 
 ### Permissive Competitors
@@ -94,38 +94,87 @@ No standalone permissive competitor implementation with equivalent semantics was
 - multi-round HARQ accumulation (`Schedule::accumulate_assign`), and
 - generic injective fixed-stride row scatter/accumulation (`Schedule::scatter_rows_into`, `Schedule::accumulate_rows_assign`).
 
-### Schedule Construction & Composition (`benches/schedules.rs`)
+### Schedule Construction & Composition (`benches/schedules.rs`, Paired `0.1.0` → `#6`)
 
-| Operation | Elements (`n`) | Latency (`ns/op`) | Throughput (`Melem/s`) |
-| --- | ---: | ---: | ---: |
-| `Schedule::from_indices` | 256 / 1024 / 4096 | 505 / 1940 / 7690 *(GC)* · 860 / 3230 / 13000 *(WC)* | 507 / 529 / 532 *(GC)* · 298 / 317 / 315 *(WC)* |
-| `Schedule::keep` (`3n/4`) | 256 / 1024 / 4096 | 645 / 2470 / 9630 *(GC)* · 1080 / 4020 / 15600 *(WC)* | 397 / 415 / 425 *(GC)* · 237 / 255 / 262 *(WC)* |
-| `Schedule::circular` (`3n/2`) | 256 / 1024 / 4096 | 1070 / 3690 / 14800 *(GC)* · 1820 / 6690 / 28900 *(WC)* | 240 / 277 / 276 *(GC)* · 140 / 153 / 142 *(WC)* |
-| `interleave::rectangular` (`32` cols) | 256 / 1024 / 4096 | 218 / 903 / 3240 *(GC)* · 428 / 1550 / 5720 *(WC)* | 1170 / 1130 / 1260 *(GC)* · 599 / 662 / 716 *(WC)* |
-| `interleave::permuted_columns` (`32` cols) | 256 / 1024 / 4096 | 268 / 867 / 3310 *(GC)* · 476 / 1450 / 5840 *(WC)* | 956 / 1180 / 1240 *(GC)* · 538 / 705 / 701 *(WC)* |
-| `interleave::triangular` | 256 / 1024 / 4096 | 228 / 839 / 3250 *(GC)* · 462 / 1700 / 6030 *(WC)* | 1120 / 1220 / 1260 *(GC)* · 554 / 601 / 679 *(WC)* |
-| `interleave::bit_reversal` | 256 / 1024 / 4096 | 332 / 1280 / 4770 *(GC)* · 786 / 3020 / 11400 *(WC)* | 771 / 800 / 858 *(GC)* · 326 / 339 / 359 *(WC)* |
-| `interleave::qpp` | 256 / 1024 / 4096 | 340 / 1330 / 5130 *(GC)* · 634 / 2360 / 9020 *(WC)* | 752 / 768 / 798 *(GC)* · 404 / 435 / 454 *(WC)* |
-| `Schedule::then` (`qpp -> circular`) | 256 / 1024 / 4096 | 464 / 1910 / 7390 *(GC)* · 820 / 3210 / 12700 *(WC)* | 414 / 402 / 416 *(GC)* · 234 / 239 / 241 *(WC)* |
-| `Schedule::then` (`permuted_cols -> repeat`) | 256 / 1024 / 4096 | 994 / 3700 / 19700 *(GC)* · 1660 / 6670 / 33400 *(WC)* | 515 / 553 / 415 *(GC)* · 308 / 307 / 245 *(WC)* |
+| Operation | Elements (`n`) | Base (`ns/op`) | Candidate (`ns/op`) | Delta (`%`) |
+| --- | ---: | ---: | ---: | ---: |
+| `Schedule::from_indices` | 256 | 511 / 862 | 508 / 880 | -0.60 / +2.08 |
+| `Schedule::from_indices` | 1024 | 1910 / 3220 | 1870 / 3270 | -1.79 / +1.58 |
+| `Schedule::from_indices` | 4096 | 7710 / 12900 | 7560 / 13500 | -1.88 / +4.82 |
+| `Schedule::keep` (`3n/4`) | 256 | 645 / 1080 | 645 / 1110 | +0.08 / +2.43 |
+| `Schedule::keep` (`3n/4`) | 1024 | 2460 / 4010 | 2440 / 4060 | -0.95 / +1.03 |
+| `Schedule::keep` (`3n/4`) | 4096 | 9650 / 15600 | 9500 / 16000 | -1.60 / +2.06 |
+| `Schedule::circular` (`3n/2`) | 256 | 1050 / 1820 | 1050 / 1890 | +0.07 / +4.30 |
+| `Schedule::circular` (`3n/2`) | 1024 | 4010 / 6730 | 3710 / 6970 | -7.53 / +3.60 |
+| `Schedule::circular` (`3n/2`) | 4096 | 15000 / 29000 | 14700 / 28700 | -1.90 / -1.12 |
+| `interleave::rectangular` (`32` cols) | 256 | 218 / 417 | 197 / 313 | -9.63 / -24.9 |
+| `interleave::rectangular` (`32` cols) | 1024 | 817 / 1420 | 736 / 1190 | -9.96 / -16.3 |
+| `interleave::rectangular` (`32` cols) | 4096 | 3260 / 5650 | 2930 / 4910 | -10.3 / -13.1 |
+| `interleave::permuted_columns` (`32` cols) | 256 | 263 / 476 | 251 / 470 | -4.34 / -1.30 |
+| `interleave::permuted_columns` (`32` cols) | 1024 | 876 / 1450 | 801 / 1370 | -8.56 / -5.62 |
+| `interleave::permuted_columns` (`32` cols) | 4096 | 3360 / 5840 | 3010 / 5100 | -10.3 / -12.6 |
+| `interleave::triangular` | 256 | 225 / 464 | 212 / 433 | -5.84 / -6.68 |
+| `interleave::triangular` | 1024 | 840 / 1650 | 784 / 1620 | -6.71 / -1.34 |
+| `interleave::triangular` | 4096 | 3270 / 6040 | 2810 / 5760 | -14.1 / -4.56 |
+| `interleave::bit_reversal` | 256 | 329 / 786 | 304 / 727 | -7.59 / -7.54 |
+| `interleave::bit_reversal` | 1024 | 1280 / 3060 | 1190 / 2890 | -7.38 / -5.55 |
+| `interleave::bit_reversal` | 4096 | 4770 / 11400 | 4520 / 10800 | -5.29 / -5.24 |
+| `interleave::qpp` | 256 | 345 / 633 | 324 / 580 | -6.12 / -8.39 |
+| `interleave::qpp` | 1024 | 1340 / 2380 | 1250 / 2220 | -6.34 / -6.77 |
+| `interleave::qpp` | 4096 | 5050 / 9050 | 4760 / 8470 | -5.60 / -6.40 |
+| `Schedule::then` (`qpp -> circular`) | 256 | 460 / 822 | 477 / 856 | +3.52 / +4.04 |
+| `Schedule::then` (`qpp -> circular`) | 1024 | 1910 / 3210 | 1790 / 3300 | -6.45 / +2.90 |
+| `Schedule::then` (`qpp -> circular`) | 4096 | 7430 / 12800 | 7610 / 13500 | +2.37 / +5.21 |
+| `Schedule::then` (`permuted_cols -> repeat`) | 256 | 1000 / 1820 | 953 / 1870 | -4.90 / +2.96 |
+| `Schedule::then` (`permuted_cols -> repeat`) | 1024 | 3700 / 6530 | 3340 / 6900 | -9.57 / +5.74 |
+| `Schedule::then` (`permuted_cols -> repeat`) | 4096 | 19200 / 33900 | 19600 / 35100 | +2.41 / +3.54 |
 
-### Prepared Transfers & Fibre Scans (`benches/schedules.rs`)
+### Prepared Transfers & Fibre Scans (`benches/schedules.rs`, Paired `0.1.0` → `#6`)
 
-| Operation | Shape | Latency (`ns/op`) | Throughput (`Melem/s`) |
-| --- | --- | ---: | ---: |
-| `gather_into` (`identity`, `f32`) | 256 / 1024 / 4096 | 7.90 / 20.7 / 92.9 *(GC)* · 15.8 / 68.1 / 140 *(WC)* | 32400 / 49500 / 44100 *(GC)* · 16200 / 15000 / 29200 *(WC)* |
-| `gather_into` (`circular_puncture`, `3n/4`) | 256 / 1024 / 4096 | 7.58 / 21.0 / 49.6 *(GC)* · 14.8 / 39.5 / 80.2 *(WC)* | 25300 / 36600 / 62000 *(GC)* · 13000 / 19500 / 38300 *(WC)* |
-| `gather_into` (`circular_repeat`, `2n`) | 256 / 1024 / 4096 | 16.1 / 41.2 / 186 *(GC)* · 30.1 / 115 / 273 *(WC)* | 31800 / 49700 / 44000 *(GC)* · 17000 / 17800 / 30000 *(WC)* |
-| `scatter_into` (`bijection_qpp`, `f32`) | 256 / 1024 / 4096 | 57.1 / 221 / 919 *(GC)* · 118 / 439 / 1750 *(WC)* | 4490 / 4630 / 4460 *(GC)* · 2160 / 2340 / 2340 *(WC)* |
-| `scatter_into` (`injective_circular`, `3n/4`) | 256 / 1024 / 4096 | 9.40 / 25.1 / 87.0 *(GC)* · 16.1 / 51.6 / 117 *(WC)* | 27200 / 40900 / 47100 *(GC)* · 15900 / 19800 / 34900 *(WC)* |
-| `fold_into` (`repeated_circular`, `2n`, `f32`) | 256 / 1024 / 4096 | 35.0 / 136 / 477 *(GC)* · 74.4 / 236 / 932 *(WC)* | 14600 / 15000 / 17200 *(GC)* · 6880 / 8690 / 8790 *(WC)* |
-| `accumulate_assign` (`harq_3rounds`, `3n/2`, `f32`) | 256 / 1024 / 4096 | 34.3 / 116 / 523 *(GC)* · 73.0 / 247 / 1000 *(WC)* | 11200 / 13200 / 11700 *(GC)* · 5260 / 6220 / 6120 *(WC)* |
-| `gather_rows_into` (`qpp`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 2100 / 2260 / 5590 *(GC)* · 3260 / 5390 / 11000 *(WC)* | 1950 / 7250 / 11700 *(GC)* · 1260 / 3040 / 5980 *(WC)* |
-| `scatter_rows_into` (`bijection_qpp`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 2100 / 2010 / 7900 *(GC)* · 3070 / 6820 / 14300 *(WC)* | 1950 / 8170 / 8290 *(GC)* · 1330 / 2400 / 4580 *(WC)* |
-| `scatter_rows_into` (`injective_circular`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 113 / 1050 / 4010 *(GC)* · 178 / 1670 / 6320 *(WC)* | 36100 / 15600 / 16300 *(GC)* · 23000 / 9840 / 10400 *(WC)* |
-| `accumulate_rows_assign` (`repeated_circular`, `n=1024`, `s=4/16/64`) | 4 / 16 / 64 | 2370 / 3430 / 15200 *(GC)* · 4560 / 7720 / 31300 *(WC)* | 3450 / 9570 / 8600 *(GC)* · 1800 / 4250 / 4190 *(WC)* |
-| `fibre` full scan (`sparse_puncture`) | 256 / 1024 / 4096 | 301 / 1120 / 4400 *(GC)* · 631 / 2340 / 9770 *(WC)* | 851 / 911 / 930 *(GC)* · 406 / 437 / 419 *(WC)* |
-| `fibre` full scan (`repeated_circular`) | 256 / 1024 / 4096 | 367 / 1430 / 5630 *(GC)* · 724 / 2750 / 10900 *(WC)* | 698 / 716 / 728 *(GC)* · 354 / 372 / 376 *(WC)* |
+| Operation | Shape | Base (`ns/op`) | Candidate (`ns/op`) | Delta (`%`) |
+| --- | ---: | ---: | ---: | ---: |
+| `gather_into` (`identity`, `f32`) | 256 | 9.56 / 19.1 | 9.52 / 21.9 | -0.39 / +14.8 |
+| `gather_into` (`identity`, `f32`) | 1024 | 27.0 / 56.8 | 27.2 / 55.9 | +0.42 / -1.63 |
+| `gather_into` (`identity`, `f32`) | 4096 | 94.7 / 308 | 94.7 / 308 | +0.01 / -0.14 |
+| `gather_into` (`qpp`, `f32`) | 256 | 43.5 / 113 | 43.1 / 113 | -0.81 / -0.21 |
+| `gather_into` (`qpp`, `f32`) | 1024 | 185 / 420 | 173 / 419 | -6.49 / -0.12 |
+| `gather_into` (`qpp`, `f32`) | 4096 | 778 / 1690 | 730 / 1700 | -6.20 / +0.46 |
+| `gather_into` (`circular_puncture`, `3n/4`) | 256 | 6.86 / 15.8 | 7.37 / 15.4 | +7.52 / -2.44 |
+| `gather_into` (`circular_puncture`, `3n/4`) | 1024 | 21.0 / 45.8 | 21.0 / 44.8 | -0.07 / -2.09 |
+| `gather_into` (`circular_puncture`, `3n/4`) | 4096 | 72.6 / 98.2 | 72.6 / 98.6 | -0.06 / +0.35 |
+| `gather_into` (`circular_repeat`, `2n`) | 256 | 15.9 / 36.8 | 16.1 / 37.2 | +1.15 / +1.06 |
+| `gather_into` (`circular_repeat`, `2n`) | 1024 | 39.8 / 113 | 40.8 / 110 | +2.73 / -2.99 |
+| `gather_into` (`circular_repeat`, `2n`) | 4096 | 142 / 262 | 188 / 281 | +32.3 / +7.11 |
+| `scatter_into` (`bijection_qpp`, `f32`) | 256 | 56.8 / 120 | 46.8 / 115 | -17.5 / -4.68 |
+| `scatter_into` (`bijection_qpp`, `f32`) | 1024 | 222 / 438 | 183 / 423 | -17.7 / -3.38 |
+| `scatter_into` (`bijection_qpp`, `f32`) | 4096 | 1050 / 1780 | 784 / 1710 | -25.4 / -3.93 |
+| `scatter_into` (`injective_circular`, `3n/4`) | 256 | 9.01 / 19.5 | 9.36 / 22.7 | +3.86 / +16.6 |
+| `scatter_into` (`injective_circular`, `3n/4`) | 1024 | 20.9 / 43.0 | 24.6 / 46.8 | +17.4 / +8.88 |
+| `scatter_into` (`injective_circular`, `3n/4`) | 4096 | 84.1 / 118 | 87.3 / 128 | +3.87 / +8.64 |
+| `fold_into` (`repeated_circular`, `2n`, `f32`) | 256 | 34.7 / 75.4 | 33.1 / 81.2 | -4.58 / +7.70 |
+| `fold_into` (`repeated_circular`, `2n`, `f32`) | 1024 | 134 / 237 | 138 / 236 | +2.66 / -0.29 |
+| `fold_into` (`repeated_circular`, `2n`, `f32`) | 4096 | 474 / 1060 | 516 / 958 | +8.83 / -9.60 |
+| `accumulate_assign` (`harq_3rounds`, `3n/2`, `f32`) | 256 | 35.8 / 72.3 | 35.4 / 73.9 | -1.04 / +2.15 |
+| `accumulate_assign` (`harq_3rounds`, `3n/2`, `f32`) | 1024 | 116 / 241 | 115 / 243 | -0.82 / +0.99 |
+| `accumulate_assign` (`harq_3rounds`, `3n/2`, `f32`) | 4096 | 522 / 1010 | 510 / 997 | -2.23 / -1.20 |
+| `gather_rows_into` (`qpp`, `n=1024`) | `s=4` | 2100 / 3100 | 416 / 772 | -80.2 / -75.1 |
+| `gather_rows_into` (`qpp`, `n=1024`) | `s=16` | 2020 / 5470 | 2480 / 5550 | +22.8 / +1.34 |
+| `gather_rows_into` (`qpp`, `n=1024`) | `s=64` | 5640 / 11100 | 7010 / 13500 | +24.3 / +21.8 |
+| `scatter_rows_into` (`bijection_qpp`, `n=1024`) | `s=4` | 2000 / 3110 | 449 / 778 | -77.6 / -75.0 |
+| `scatter_rows_into` (`bijection_qpp`, `n=1024`) | `s=16` | 3170 / 6960 | 1160 / 5960 | -63.3 / -14.4 |
+| `scatter_rows_into` (`bijection_qpp`, `n=1024`) | `s=64` | 7820 / 14600 | 6840 / 13600 | -12.6 / -6.48 |
+| `scatter_rows_into` (`injective_circular`, `n=1024`) | `s=4` | 124 / 183 | 112 / 166 | -9.78 / -9.02 |
+| `scatter_rows_into` (`injective_circular`, `n=1024`) | `s=16` | 1050 / 1660 | 1030 / 1630 | -2.16 / -1.71 |
+| `scatter_rows_into` (`injective_circular`, `n=1024`) | `s=64` | 4040 / 6350 | 4030 / 6250 | -0.11 / -1.46 |
+| `accumulate_rows_assign` (`repeated_circular`, `n=1024`) | `s=4` | 2380 / 4560 | 2370 / 4570 | -0.04 / +0.14 |
+| `accumulate_rows_assign` (`repeated_circular`, `n=1024`) | `s=16` | 3390 / 7520 | 3410 / 8510 | +0.66 / +13.1 |
+| `accumulate_rows_assign` (`repeated_circular`, `n=1024`) | `s=64` | 14900 / 32100 | 15400 / 32000 | +3.07 / -0.43 |
+| `fibre` full scan (`sparse_puncture`) | 256 | 302 / 631 | 286 / 633 | -5.37 / +0.23 |
+| `fibre` full scan (`sparse_puncture`) | 1024 | 1120 / 2460 | 1140 / 2430 | +1.27 / -1.19 |
+| `fibre` full scan (`sparse_puncture`) | 4096 | 4400 / 9770 | 4300 / 9620 | -2.31 / -1.59 |
+| `fibre` full scan (`repeated_circular`) | 256 | 368 / 698 | 375 / 707 | +1.96 / +1.36 |
+| `fibre` full scan (`repeated_circular`) | 1024 | 1430 / 2750 | 1420 / 2750 | -0.44 / -0.24 |
+| `fibre` full scan (`repeated_circular`) | 4096 | 5620 / 10900 | 5580 / 10800 | -0.64 / -0.40 |
 
 ## Unstable Cells
 
@@ -139,10 +188,16 @@ Under `setarch -R` across independent process invocations (`pub-1`..`pub-3`), th
 - `reverse_transfer/qpp_deinterleave_f32/256/pccc`: Willow Cove `234 / 297 / 232` ns.
 - `reverse_transfer/qpp_deinterleave_f32/4096/comnum_fec_alloc`: Golden Cove `1490 / 2010 / 1660` ns.
 - `reverse_transfer/scatter_into/injective_circular/256`: Willow Cove `16.1 / 21.0 / 16.1` ns.
+- `row_movement/gather_rows_into/qpp/s16`: Golden Cove candidate bimodal between `1155` ns (unaliased in prior session) and `2353–2480` ns (5-round diagnostic and final paired run); Willow Cove `5548` ns in final paired run vs `2382` ns in an earlier full run.
+- `row_movement/scatter_rows_into/bijection_qpp/s16`: Golden Cove candidate `2407 / 1161 / 1153` ns (5-round diagnostic `2500` ns); Willow Cove candidate `5975 / 2361 / 5962` ns.
+- `row_movement/gather_rows_into/qpp/s64` and `row_movement/scatter_rows_into/bijection_qpp/s64`: 4K/64K heap-offset aliasing between 256 KiB buffers (`s64` base/candidate flipped across sessions: Golden Cove `gather` `5628–7098` ns base vs `5213–7100` ns cand; Willow Cove `scatter` `9011–14569` ns base vs `9712–13794` ns cand).
+- `scalar_gather/circular_repeat/4096`: Golden Cove `142` ns base vs `188` ns candidate (`188 / 188` in an earlier paired run).
 - `scalar_gather/identity/1024`: Willow Cove `68.1 / 44.5 / 68.1` ns.
+- `scalar_gather/identity/4096`: Willow Cove `142 / 309 / 308` ns base vs `309 / 153 / 308` ns candidate.
 
 ## Caveats & Measurement Details
 
-- Every cell reports the median of three independent Criterion baseline medians (`pub-1`, `pub-2`, `pub-3`), each measured in single-threaded mode on an isolated CPU core under the exclusive host benchmark lock with ASLR disabled (`setarch -R`).
+- Competitor comparison tables reflect `ratematch` `0.1.0` (not re-run for `#6`) and report the median of three independent Criterion baseline medians (`pub-1`, `pub-2`, `pub-3`), each measured in single-threaded mode on an isolated CPU core under the exclusive host benchmark lock with ASLR disabled (`setarch -R`).
+- `benches/schedules.rs` paired `#6` tables report same-session interleaved ABBAAB 3-round medians (`0.1.0` base vs `0.1.1` / `#6` candidate) measured on isolated cores under the exclusive host benchmark lock with `RAYON_NUM_THREADS=1` and `setarch -R`.
 - `benches/compare/` verifies bit-exact equivalence (`verify_all()`) across all compared libraries before running Criterion measurement loops.
-- `ratematch` `Schedule::construct` benchmarks build both the forward index map and the eager 3-vector CSR inverse fibre structure (`fibre_offsets` and `fibre_positions`) plus canonical run metadata when compressed, whereas `comnum_fec` constructs only the forward permutation vector (and `aff3ct::tools::Interleaver_core_LTE` constructs forward + inverse LUTs in `uint32_t`).
+- `ratematch` `Schedule::construct` benchmarks build both the forward index map and the inverse fibre vector (`fibre_positions`), plus `fibre_offsets` on non-bijective schedules and canonical run metadata when compressed (`#6` omits trivial unit-fibre `fibre_offsets` on bijections and skips redundant run-table scans on bijective constructors whose run descriptors are proven unprofitable or derived directly from `block_order`). `comnum_fec` constructs only the forward permutation vector, and `aff3ct::tools::Interleaver_core_LTE` constructs forward + inverse LUTs in `uint32_t`.

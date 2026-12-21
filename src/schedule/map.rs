@@ -205,11 +205,11 @@ pub(super) fn mark_distinct_indices(
 /// Each mother coordinate `i` in `0..code_len` owns an ordered inverse fibre
 /// [`Schedule::fibre`] containing every transmitted position `j` in `0..tx_len`
 /// that maps to `i`, in strictly ascending order of `j`.
-// Invariant: `fibre_offsets`, `fibre_positions`, `distinct`, `max_multiplicity`,
-// `runs`, and `runs_ascending` are canonical deterministic functions of
-// `(code_len, tx_to_code)` across all constructors, so derived structural
-// equality agrees with mathematical coordinate-map equality while preserving
-// `StructuralPartialEq`.
+// Invariant: `fibre_offsets` (empty iff bijective), `fibre_positions`,
+// `distinct`, `max_multiplicity`, `runs`, and `runs_ascending` are canonical
+// deterministic functions of `(code_len, tx_to_code)` across all constructors,
+// so derived structural equality agrees with mathematical coordinate-map
+// equality while preserving `StructuralPartialEq`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Schedule {
     code_len: u32,
@@ -220,6 +220,62 @@ pub struct Schedule {
     max_multiplicity: u32,
     runs: Vec<Run>,
     runs_ascending: bool,
+}
+
+fn build_subblock_runs(
+    len: usize,
+    block_order: &[u32],
+) -> Result<(Vec<Run>, bool), RateMatchError> {
+    if len < RUN_MIN_TX_LEN || block_order.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    let mut run_count = 1usize;
+    let mut prev = block_order[0];
+    for &blk in &block_order[1..] {
+        if blk != prev.wrapping_add(1) {
+            run_count += 1;
+        }
+        prev = blk;
+    }
+    if !should_store_runs(len, run_count) {
+        return Ok((Vec::new(), false));
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let block_size = (len / block_order.len()) as u32;
+    let mut runs = layout::checked_vec_with_capacity::<Run>(run_count)?;
+    let mut run_start = block_order[0] * block_size;
+    let mut run_len = block_size;
+    let mut prev_blk = block_order[0];
+    let mut prev_end = 0u32;
+    let mut ascending = true;
+
+    for &blk in &block_order[1..] {
+        if blk == prev_blk.wrapping_add(1) {
+            run_len += block_size;
+        } else {
+            if run_start < prev_end {
+                ascending = false;
+            }
+            runs.push(Run {
+                code_start: run_start,
+                len: run_len,
+            });
+            prev_end = run_start + run_len;
+            run_start = blk * block_size;
+            run_len = block_size;
+        }
+        prev_blk = blk;
+    }
+
+    if run_start < prev_end {
+        ascending = false;
+    }
+    runs.push(Run {
+        code_start: run_start,
+        len: run_len,
+    });
+    debug_assert_eq!(runs.len(), run_count);
+    Ok((runs, ascending))
 }
 
 impl Schedule {
@@ -256,15 +312,20 @@ impl Schedule {
             positions[*end as usize] = j as u32;
         }
 
-        offsets.copy_within(1.., 0);
-        offsets[code_len] = tx_len_u32;
+        let fibre_offsets = if distinct == code_len_u32 && max_multiplicity <= 1 {
+            Vec::new()
+        } else {
+            offsets.copy_within(1.., 0);
+            offsets[code_len] = tx_len_u32;
+            offsets
+        };
 
         let (runs, runs_ascending) = extract_runs_if_worthy(&tx_to_code)?;
 
         Ok(Self {
             code_len: code_len_u32,
             tx_to_code,
-            fibre_offsets: offsets,
+            fibre_offsets,
             fibre_positions: positions,
             distinct,
             max_multiplicity,
@@ -274,7 +335,8 @@ impl Schedule {
     }
 
     /// Builds a bijective [`Schedule`] directly from validated forward and
-    /// inverse permutation vectors.
+    /// inverse permutation vectors when the caller has proven no run
+    /// descriptor table is profitable (or `tx_to_code.len() < RUN_MIN_TX_LEN`).
     pub(crate) fn from_validated_bijection(
         tx_to_code: Vec<u32>,
         fibre_positions: Vec<u32>,
@@ -282,14 +344,57 @@ impl Schedule {
         let n = tx_to_code.len();
         debug_assert_eq!(n, fibre_positions.len());
         let (n_u32, _) = layout::validate_schedule_geometry(n, n)?;
-        let mut fibre_offsets = layout::checked_vec_with_capacity::<u32>(n + 1)?;
-        fibre_offsets.extend(0..n_u32);
-        fibre_offsets.push(n_u32);
+        Ok(Self {
+            code_len: n_u32,
+            tx_to_code,
+            fibre_offsets: Vec::new(),
+            fibre_positions,
+            distinct: n_u32,
+            max_multiplicity: u32::from(n > 0),
+            runs: Vec::new(),
+            runs_ascending: false,
+        })
+    }
+
+    /// Builds a bijective [`Schedule`] from validated forward and inverse
+    /// permutation vectors, omitting unit-fibre offsets while still extracting
+    /// canonical run descriptors when profitable.
+    pub(crate) fn from_validated_bijection_with_run_scan(
+        tx_to_code: Vec<u32>,
+        fibre_positions: Vec<u32>,
+    ) -> Result<Self, RateMatchError> {
+        let n = tx_to_code.len();
+        debug_assert_eq!(n, fibre_positions.len());
+        let (n_u32, _) = layout::validate_schedule_geometry(n, n)?;
         let (runs, runs_ascending) = extract_runs_if_worthy(&tx_to_code)?;
         Ok(Self {
             code_len: n_u32,
             tx_to_code,
-            fibre_offsets,
+            fibre_offsets: Vec::new(),
+            fibre_positions,
+            distinct: n_u32,
+            max_multiplicity: u32::from(n > 0),
+            runs,
+            runs_ascending,
+        })
+    }
+
+    /// Builds a bijective sub-block [`Schedule`] from validated forward and
+    /// inverse permutation vectors, deriving coalesced runs directly from
+    /// `block_order` without scanning `tx_to_code`.
+    pub(crate) fn from_validated_subblocks(
+        tx_to_code: Vec<u32>,
+        fibre_positions: Vec<u32>,
+        block_order: &[u32],
+    ) -> Result<Self, RateMatchError> {
+        let n = tx_to_code.len();
+        debug_assert_eq!(n, fibre_positions.len());
+        let (n_u32, _) = layout::validate_schedule_geometry(n, n)?;
+        let (runs, runs_ascending) = build_subblock_runs(n, block_order)?;
+        Ok(Self {
+            code_len: n_u32,
+            tx_to_code,
+            fibre_offsets: Vec::new(),
             fibre_positions,
             distinct: n_u32,
             max_multiplicity: u32::from(n > 0),
@@ -334,11 +439,8 @@ impl Schedule {
         let (n_u32, _) = layout::validate_schedule_geometry(n, n)?;
         let mut tx_to_code = layout::checked_vec_with_capacity::<u32>(n)?;
         let mut fibre_positions = layout::checked_vec_with_capacity::<u32>(n)?;
-        let mut fibre_offsets = layout::checked_vec_with_capacity::<u32>(n + 1)?;
         tx_to_code.extend(0..n_u32);
         fibre_positions.extend(0..n_u32);
-        fibre_offsets.extend(0..n_u32);
-        fibre_offsets.push(n_u32);
         let (runs, runs_ascending) = if should_store_runs(n, 1) {
             let mut r = layout::checked_vec_with_capacity::<Run>(1)?;
             r.push(Run {
@@ -352,7 +454,7 @@ impl Schedule {
         Ok(Self {
             code_len: n_u32,
             tx_to_code,
-            fibre_offsets,
+            fibre_offsets: Vec::new(),
             fibre_positions,
             distinct: n_u32,
             max_multiplicity: u32::from(n > 0),
@@ -435,7 +537,7 @@ impl Schedule {
             fibre_positions[target] = j as u32;
         }
         let tx = layout::try_copy_u32(indices)?;
-        Self::from_validated_bijection(tx, fibre_positions)
+        Self::from_validated_bijection_with_run_scan(tx, fibre_positions)
     }
 
     /// Constructs a [`Schedule`] repeating `0..n` contiguously `copies` times.
@@ -579,12 +681,15 @@ impl Schedule {
         }
         let tx_to_code = layout::try_copy_u32(&self.fibre_positions)?;
         let fibre_positions = layout::try_copy_u32(&self.tx_to_code)?;
-        let fibre_offsets = layout::try_copy_u32(&self.fibre_offsets)?;
-        let (runs, runs_ascending) = extract_runs_if_worthy(&tx_to_code)?;
+        let (runs, runs_ascending) = if self.runs.is_empty() {
+            (Vec::new(), false)
+        } else {
+            extract_runs_if_worthy(&tx_to_code)?
+        };
         Ok(Self {
             code_len: self.code_len,
             tx_to_code,
-            fibre_offsets,
+            fibre_offsets: Vec::new(),
             fibre_positions,
             distinct: self.distinct,
             max_multiplicity: self.max_multiplicity,
@@ -615,6 +720,11 @@ impl Schedule {
     }
 
     #[inline]
+    pub(crate) fn fibre_positions(&self) -> &[u32] {
+        &self.fibre_positions
+    }
+
+    #[inline]
     pub(crate) fn runs(&self) -> &[Run] {
         &self.runs
     }
@@ -639,9 +749,14 @@ impl Schedule {
             code < bound,
             "Schedule::fibre: code coordinate {code} out of range for code_len {bound}"
         );
-        let start = self.fibre_offsets[code] as usize;
-        let end = self.fibre_offsets[code + 1] as usize;
-        &self.fibre_positions[start..end]
+        let offsets = self.fibre_offsets.as_slice();
+        if offsets.len() > bound {
+            let start = offsets[code] as usize;
+            let end = offsets[code + 1] as usize;
+            &self.fibre_positions[start..end]
+        } else {
+            &self.fibre_positions[code..code + 1]
+        }
     }
 
     /// Returns the number of transmitted occurrences of mother coordinate `code`.
@@ -658,7 +773,12 @@ impl Schedule {
             code < bound,
             "Schedule::multiplicity: code coordinate {code} out of range for code_len {bound}"
         );
-        (self.fibre_offsets[code + 1] - self.fibre_offsets[code]) as usize
+        let offsets = self.fibre_offsets.as_slice();
+        if offsets.len() > bound {
+            (offsets[code + 1] - offsets[code]) as usize
+        } else {
+            1
+        }
     }
 
     /// Returns the number of distinct mother coordinates transmitted at least
@@ -966,6 +1086,73 @@ mod tests {
         assert_eq!(
             extract_runs_if_worthy(&stack_in_rem),
             build_runs_from_tx(&stack_in_rem, 17)
+        );
+    }
+
+    #[test]
+    fn bijective_omits_offsets_and_preserves_canonical_equality() {
+        let id = Schedule::identity(16).unwrap();
+        assert!(id.fibre_offsets.is_empty());
+        assert_eq!(id.runs.len(), 1);
+        assert!(id.runs_ascending);
+
+        let raw_id: Vec<u32> = (0..16).collect();
+        let via_from_indices = Schedule::from_indices(16, &raw_id).unwrap();
+        assert!(via_from_indices.fibre_offsets.is_empty());
+        assert_eq!(via_from_indices, id);
+
+        let via_perm = Schedule::permutation(&raw_id).unwrap();
+        assert!(via_perm.fibre_offsets.is_empty());
+        assert_eq!(via_perm.runs.len(), 1);
+        assert_eq!(via_perm, id);
+        assert_eq!(via_perm.inverse().unwrap(), id);
+        assert_eq!(id.inverse().unwrap(), id);
+
+        let diff_len = Schedule::identity(15).unwrap();
+        assert_ne!(id, diff_len);
+        let mut swapped: Vec<u32> = (0..16).collect();
+        swapped.swap(0, 1);
+        assert_ne!(id, Schedule::permutation(&swapped).unwrap());
+
+        for i in 0..16 {
+            assert_eq!(via_perm.fibre(i), &[u32::try_from(i).unwrap()]);
+            assert_eq!(via_perm.multiplicity(i), 1);
+        }
+
+        // Direct sub-block run builder handles empty/short, coalescing, and non-ascending orders.
+        assert_eq!(build_subblock_runs(0, &[]).unwrap(), (Vec::new(), false));
+        assert_eq!(build_subblock_runs(4, &[0]).unwrap(), (Vec::new(), false));
+        assert_eq!(
+            build_subblock_runs(16, &[2, 0, 3, 1]).unwrap(),
+            (Vec::new(), false)
+        );
+        let (coalesced, asc) = build_subblock_runs(32, &[0, 1, 3, 2]).unwrap();
+        assert!(!asc);
+        assert_eq!(
+            coalesced.as_slice(),
+            &[
+                Run {
+                    code_start: 0,
+                    len: 16,
+                },
+                Run {
+                    code_start: 24,
+                    len: 8,
+                },
+                Run {
+                    code_start: 16,
+                    len: 8,
+                },
+            ]
+        );
+        let (asc_runs, is_asc) = build_subblock_runs(32, &[0, 1, 2, 3]).unwrap();
+        assert!(is_asc);
+        assert_eq!(
+            asc_runs.as_slice(),
+            &[Run {
+                code_start: 0,
+                len: 32,
+            }]
         );
     }
 }
