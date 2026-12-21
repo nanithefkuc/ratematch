@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Specialized `Schedule::gather_rows_into` and `Schedule::scatter_rows_into`
+  with const-stride row copy helpers for common small strides (`1`, `2`, `4`,
+  `8`, `16`, `32`, `64`), added sequential-write inverse-gather paths for
+  non-run-compressed bijective `scatter_into` and `scatter_rows_into`, omitted
+  trivial unit-fibre offset tables on bijective schedules (answering `fibre`
+  and `multiplicity` arithmetically), and skipped redundant run-table scans on
+  bijective constructors while deriving coalesced sub-block runs directly
+  (#6).
+
 ## [0.1.0] - 2026-12-14
 
 ### Added

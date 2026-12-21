@@ -185,17 +185,17 @@ fn deterministic_oom_reports_exact_reserve_failed() {
     oom_steps("from_indices", &[16, 24, 16], || {
         Schedule::from_indices(5, &[0, 2, 4, 1])
     });
-    oom_steps("identity", &[28, 28, 32], || Schedule::identity(7));
+    oom_steps("identity", &[28, 28], || Schedule::identity(7));
     oom_steps("keep", &[16, 12, 264, 12], || {
         Schedule::keep(65, &[3, 10, 64])
     });
     oom_steps("drop", &[16, 252, 264, 252, 16], || {
         Schedule::drop(65, &[3, 64])
     });
-    oom_steps("identity (run-compressed)", &[64, 64, 68, 8], || {
+    oom_steps("identity (run-compressed)", &[64, 64, 8], || {
         Schedule::identity(16)
     });
-    oom_steps("permutation", &[12, 12, 16], || {
+    oom_steps("permutation", &[12, 12], || {
         Schedule::permutation(&[2, 0, 1])
     });
     oom_steps("repeat", &[48, 16, 48], || Schedule::repeat(3, 4));
@@ -211,10 +211,10 @@ fn deterministic_oom_reports_exact_reserve_failed() {
     oom_steps("then", &[16, 24, 16], || comp_a.then(&comp_b));
 
     let bij = Schedule::permutation(&[2, 0, 1, 5, 3, 6, 4]).unwrap();
-    oom_steps("inverse", &[28, 28, 32], || bij.inverse());
+    oom_steps("inverse", &[28, 28], || bij.inverse());
 
     let sub_bij = interleave::subblocks(32, &[1, 0]).unwrap();
-    oom_steps("inverse (run-compressed)", &[128, 128, 132, 16], || {
+    oom_steps("inverse (run-compressed)", &[128, 128, 16], || {
         sub_bij.inverse()
     });
 
@@ -228,36 +228,34 @@ fn deterministic_oom_reports_exact_reserve_failed() {
     });
 
     // Interleaver constructors.
-    oom_steps("rectangular", &[36, 36, 40], || {
+    oom_steps("rectangular", &[36, 36], || {
         interleave::rectangular(9, 4, Padding::Trailing)
     });
-    oom_steps("permuted_columns", &[8, 28, 28, 32], || {
+    oom_steps("permuted_columns", &[8, 28, 28], || {
         interleave::permuted_columns(7, &[2, 0, 1], Padding::Leading)
     });
-    oom_steps("subblocks", &[8, 36, 36, 40], || {
+    oom_steps("subblocks", &[8, 36, 36], || {
         interleave::subblocks(9, &[2, 0, 1])
     });
-    oom_steps(
-        "subblocks (run-compressed)",
-        &[8, 128, 128, 132, 16],
-        || interleave::subblocks(32, &[1, 0]),
-    );
-    oom_steps("triangular", &[40, 40, 44], || interleave::triangular(10));
-    oom_steps("bit_reversal", &[32, 32, 36], || {
-        interleave::bit_reversal(8)
+    oom_steps("subblocks (run-compressed)", &[8, 128, 128, 16], || {
+        interleave::subblocks(32, &[1, 0])
     });
-    oom_steps("qpp", &[64, 64, 68], || interleave::qpp(16, 3, 4));
+    oom_steps("triangular", &[40, 40], || interleave::triangular(10));
+    oom_steps("bit_reversal", &[32, 32], || interleave::bit_reversal(8));
+    oom_steps("qpp", &[64, 64], || interleave::qpp(16, 3, 4));
 
     // Exact byte triggers targeting distinct reservation sizes `(n + 1) * 4`,
-    // `words * 8`, and `(len + 1) * 4`.
+    // `words * 8`, and run buffers.
     oom_exact("from_indices (offsets)", (5 + 1) * 4, || {
         Schedule::from_indices(5, &[0, 2, 4, 1])
     });
-    oom_exact("identity (offsets)", (7 + 1) * 4, || Schedule::identity(7));
+    oom_exact("identity (runs)", 8, || Schedule::identity(16));
     oom_exact("Shortening::new (bitset)", 3 * 8, || {
         Shortening::new(130, &[1, 64, 129])
     });
-    oom_exact("qpp (offsets)", (16 + 1) * 4, || interleave::qpp(16, 3, 4));
+    oom_exact("subblocks (runs)", 16, || {
+        interleave::subblocks(32, &[1, 0])
+    });
     let mut ldpc_kept = Vec::with_capacity(96);
     for blk in 0..4u32 {
         let base = blk * 32;

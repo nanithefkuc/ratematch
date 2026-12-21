@@ -138,6 +138,10 @@ pub fn qpp(len: usize, f1: u32, f2: u32) -> Result<Schedule, RateMatchError> {
     if len == 1 {
         return Schedule::identity(1);
     }
+    let k_u64 = u64::from(n_u32);
+    if (2 * u64::from(f2)) % k_u64 == 0 && (u64::from(f1) + u64::from(f2)) % k_u64 == 1 {
+        return Schedule::identity(len);
+    }
 
     let (tx, inv) = build_qpp(n_u32, f1, f2)?;
     Schedule::from_validated_bijection(tx, inv)
@@ -246,6 +250,8 @@ mod tests {
 
         assert_eq!(qpp(0, 7, 11), Schedule::identity(0));
         assert_eq!(qpp(1, 7, 11), Schedule::identity(1));
+        assert_eq!(qpp(16, 1, 0), Schedule::identity(16));
+        assert_eq!(qpp(8, 5, 4), Schedule::identity(8));
 
         // Non-permutations report first repeated image.
         assert_eq!(
