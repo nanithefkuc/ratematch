@@ -1,6 +1,6 @@
 [package]
 name = "ratematch"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.93"
 description = "Coordinate maps: code-to-transmitted-block index schedules, interleavers, forward gather, and reverse fibre accumulation"

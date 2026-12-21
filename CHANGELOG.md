@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-21
+
 ### Changed
 
 - Specialized `Schedule::gather_rows_into` and `Schedule::scatter_rows_into`
